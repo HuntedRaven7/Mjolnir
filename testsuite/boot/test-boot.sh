@@ -263,23 +263,27 @@ GRACE="${GRACE_SECONDS:-10}"
 CASE_LOOPS=()
 CASE_QEMU_PIDS=()
 
-# Poll the disk while the VM runs until systemd-repart has both created the
-# MjolnirState partition and written its LUKS2 header. Reattach a fresh loop
-# node on each pass so the new partition table is visible to the host.
+# Poll the disk while the VM runs until systemd-repart has created the
+# MjolnirState partition *and* formatted the filesystem inside it. Reattach a
+# fresh loop node on each pass so the new partition table is visible to the
+# host. Note that `blkid -p` does not report PARTLABEL: use the cached form as
+# the rest of this script does. The LUKS header appears well before mkfs, so
+# open it with the empty key the image uses and wait for a btrfs superblock.
 wait_for_state_partition() {
-  local disk="$1" limit="${2:-180}" loop part elapsed=0
+  local disk="$1" limit="${2:-240}" loop part elapsed=0
   while [ "$elapsed" -lt "$limit" ]; do
     if loop=$(sudo losetup -f --show -P "$disk" 2>/dev/null); then
       for part in "${loop}"p*; do
         [ -b "$part" ] || continue
-        [ "$(sudo blkid -p -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
-        if [ "$(sudo blkid -p -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ]; then
-          sudo losetup -d "$loop" 2>/dev/null || true
-          # The LUKS header appears before repart finishes creating the
-          # filesystem inside it. Give that work time to land on the disk
-          # before the VM is stopped; observed repart work takes under 10s.
-          sleep 30
-          return 0
+        [ "$(sudo blkid -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
+        [ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ] || continue
+        if sudo cryptsetup luksOpen --key-file /dev/null "$part" mjolnir-probe >/dev/null 2>&1; then
+          if [ "$(sudo blkid -p -o value -s TYPE /dev/mapper/mjolnir-probe 2>/dev/null || true)" = "btrfs" ]; then
+            sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
+            sudo losetup -d "$loop" 2>/dev/null || true
+            return 0
+          fi
+          sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
         fi
       done
       sudo losetup -d "$loop" 2>/dev/null || true
