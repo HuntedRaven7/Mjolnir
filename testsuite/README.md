@@ -49,8 +49,10 @@ establish the TPM2 enrollment, then reboot with the case's update:
 | unknown | `uki-unknown.efi` | `PCR policy` and `Failed to unseal`, no unlock |
 
 The needles come from image units, not from journal text the guest happens to
-emit. `mjolnir-state-unlocked.service` runs after `var-lib-mjolnir.mount` and is
-enabled by the preset. A drop-in for `systemd-cryptsetup@mjolnir-state.service`
+emit. `mjolnir-state-unlocked.service` runs at `multi-user.target` when the
+decrypted `MjolnirState` mapping exists; `local-fs.target` is reached before
+preset wants symlinks take effect under the volatile root. A drop-in for
+`systemd-cryptsetup@mjolnir-state.service`
 wires `OnFailure=` to `mjolnir-state-unseal-failed.service`; that unit and the
 drop-in are installed in both the rootfs and the initramfs because the PCR miss
 fails cryptsetup before switch-root. Both units use

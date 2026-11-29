@@ -64,12 +64,14 @@ config:
     # boot. Preset symlinks created once the manager starts are too late for
     # local-fs.target's initial transaction, so stage the state wants here as
     # well; otherwise var-lib-mjolnir.mount and the needle units never run.
-    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants"
-    for u in var-lib-mjolnir.mount mjolnir-state-enroll.service \
-             mjolnir-state-unlocked.service; do
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants" \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants"
+    for u in var-lib-mjolnir.mount mjolnir-state-enroll.service; do
       ln -sf "/usr/lib/systemd/system/${u}" \
         "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/${u}"
     done
+    ln -sf /usr/lib/systemd/system/mjolnir-state-unlocked.service \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants/mjolnir-state-unlocked.service"
     mkdir -p "${root}/usr/lib/systemd/system"
     cp /config/systemd/*.service /config/systemd/*.socket /config/systemd/*.timer \
       "${root}/usr/lib/systemd/system/" 2>/dev/null || true

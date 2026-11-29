@@ -82,7 +82,8 @@ def main() -> int:
     boot = "testsuite/boot/test-boot.sh"
 
     require(unlocked, "ExecStart=/usr/bin/echo MjolnirState: unlocked", "unlock needle")
-    require(unlocked, "After=var-lib-mjolnir.mount", "unlock ordering")
+    require(unlocked, "ConditionPathExists=/dev/disk/by-label/MjolnirState", "unlock condition")
+    require(unlocked, "WantedBy=multi-user.target", "unlock target")
     require("files/config/presets/80-mjolnir.preset",
             "enable mjolnir-state-unlocked.service", "unlock preset")
     require(failed, "ExecStart=/usr/bin/echo PCR policy", "PCR needle")
@@ -108,9 +109,10 @@ def main() -> int:
     # volatile /etc is seeded from factory /etc: the state units must be in
     # local-fs.target's wants before the initial transaction is computed.
     files_bst = "elements/config/files.bst"
-    for unit in ("var-lib-mjolnir.mount", "mjolnir-state-enroll.service",
-                 "mjolnir-state-unlocked.service"):
+    for unit in ("var-lib-mjolnir.mount", "mjolnir-state-enroll.service"):
         require(files_bst, unit, f"factory local-fs wants for {unit}")
+    require(files_bst, "multi-user.target.wants/mjolnir-state-unlocked.service",
+            "factory multi-user wants for unlock needle")
 
     # Lid switches must never suspend an unattended node.
     logind = ROOT / "files/config/logind/50-ignore-lid.conf"
