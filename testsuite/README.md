@@ -37,9 +37,11 @@ so `MjolnirState` already has its empty-key LUKS2 slot: repart runs only after
 switch-root, so the initramfs cryptsetup cannot see the partition on a disk
 that has never been booted. Each case then copies that provisioned disk and
 gets its own copy of the enrolled OVMF variable store and its own swtpm state
-directory, so a failed unseal in one case cannot leak into the other. Both
-cases first boot `uki-signed.efi` to establish the TPM2 enrollment, then reboot
-with the case's update:
+directory, so a failed unseal in one case cannot leak into the other. The case
+VMs receive firstboot settings as SMBIOS systemd credentials (locale, keymap,
+timezone, hostname and a throwaway root password) so the interactive firstboot
+prompt cannot stall `local-fs.target`. Both cases first boot `uki-signed.efi` to
+establish the TPM2 enrollment, then reboot with the case's update:
 
 | Case | Update installed in the ESP | Required serial evidence |
 | --- | --- | --- |
