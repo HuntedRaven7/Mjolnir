@@ -24,4 +24,4 @@ ReadOnlyPaths=/
 ReadWritePaths=/var/lib/mjolnir /run/systemd
 
 [Install]
-WantedBy=local-fs.target
+WantedBy=multi-user.target
