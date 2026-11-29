@@ -32,8 +32,8 @@ KVM, QEMU, OVMF and `objcopy`. The Secure Boot cases additionally need `swtpm`.
 ## Secure Boot unlock cases
 
 `boot/test-boot.sh` appends two cases after the OVMF check above. First it
-boots the installed disk once with its own signed entry so systemd-repart can
-create the encrypted `MjolnirState` partition: repart runs only after
+applies the image's own `repart.d` definition to the installed disk on the host
+so `MjolnirState` already has its empty-key LUKS2 slot: repart runs only after
 switch-root, so the initramfs cryptsetup cannot see the partition on a disk
 that has never been booted. Each case then copies that provisioned disk and
 gets its own copy of the enrolled OVMF variable store and its own swtpm state

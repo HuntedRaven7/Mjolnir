@@ -263,65 +263,45 @@ GRACE="${GRACE_SECONDS:-10}"
 CASE_LOOPS=()
 CASE_QEMU_PIDS=()
 
-# Poll the disk while the VM runs until systemd-repart has created the
-# MjolnirState partition *and* formatted the filesystem inside it. Reattach a
-# fresh loop node on each pass so the new partition table is visible to the
-# host. Note that `blkid -p` does not report PARTLABEL: use the cached form as
-# the rest of this script does. The LUKS header appears well before mkfs, so
-# open it with the empty key the image uses and wait for a btrfs superblock.
-wait_for_state_partition() {
-  local disk="$1" limit="${2:-240}" loop part elapsed=0
-  while [ "$elapsed" -lt "$limit" ]; do
-    if loop=$(sudo losetup -f --show -P "$disk" 2>/dev/null); then
-      for part in "${loop}"p*; do
-        [ -b "$part" ] || continue
-        [ "$(sudo blkid -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
-        [ "$(sudo blkid -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ] || continue
-        if sudo cryptsetup luksOpen --key-file /dev/null "$part" mjolnir-probe >/dev/null 2>&1; then
-          if [ "$(sudo blkid -p -o value -s TYPE /dev/mapper/mjolnir-probe 2>/dev/null || true)" = "btrfs" ]; then
-            sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
-            sudo losetup -d "$loop" 2>/dev/null || true
-            return 0
-          fi
-          sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
-        fi
-      done
-      sudo losetup -d "$loop" 2>/dev/null || true
-    fi
-    sleep 2
-    elapsed=$((elapsed + 2))
-  done
-  return 1
-}
-
 # bootc --run-repart leaves MjolnirState for systemd-repart on first boot, and
 # repart only runs after switch-root. The initramfs cryptsetup has already
 # timed out by then, so a first boot never mounts state and the unlock needle
-# cannot fire. Boot the installed disk once with its own signed entry (no
-# fixtures, no swtpm) to let the image's repart.d create the empty-key LUKS2
-# partition. Each case then starts from that disk and enrolls its TPM slot on
-# the first fixture boot, which is what the two cases below assert.
+# cannot fire. Apply the image's own repart.d definition to the installed disk
+# on the host instead: this creates the empty-key LUKS2 partition that each
+# case then enrolls with the signed fixture on its first boot.
 provision_state_partition() {
-  local log="$WORK/state-provision.log" pid
-  echo "==> provisioning MjolnirState: boot once so repart creates the encrypted partition"
-  sudo qemu-system-x86_64 \
-    -m 2048 -smp 2 -enable-kvm -nographic \
-    -drive if=pflash,format=raw,unit=0,file="$WORK/code.fd",readonly=on \
-    -drive if=pflash,format=raw,unit=1,file="$WORK/vars.fd" \
-    -drive file="$WORK/disk.raw",format=raw,media=disk \
-    -smbios type=11,value=io.systemd.credential:mjolnir.boot-report=1 \
-    -smbios "type=11,value=io.systemd.credential.binary:varlink-httpd.tls.trust=$CA_B64" \
-    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
-    >"$log" 2>&1 &
-  pid=$!
-  CASE_QEMU_PIDS+=("$pid")
-  if ! wait_for_state_partition "$WORK/disk.raw"; then
-    tail -60 "$log" >&2 || true
-    fail "systemd-repart did not create an encrypted MjolnirState partition"
-  fi
-  kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
-  pass "MjolnirState partition created by the image's systemd-repart"
+  local defs="$WORK/repart-state" loop part found=0
+  echo "==> provisioning MjolnirState from the image's repart.d definition"
+  mkdir -p "$defs"
+  sudo podman cp "mjolnir-boot-src:/usr/lib/repart.d/20-mjolnir-state.conf" \
+    "$defs/" || fail "cannot copy the image's MjolnirState definition"
+  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
+    fail "cannot attach the installed disk for provisioning"
+  CASE_LOOPS+=("$loop")
+  sudo systemd-repart --definitions="$defs" --discard=no --key-file=/dev/null \
+    "$loop" || fail "systemd-repart could not provision MjolnirState"
+  # The partition table changed underneath the loop device: reattach so the
+  # new partition node exists before the checks below.
+  sudo losetup -d "$loop" || true
+  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
+    fail "cannot reattach the provisioned disk"
+  CASE_LOOPS+=("$loop")
+  for part in "${loop}"p*; do
+    [ -b "$part" ] || continue
+    [ "$(sudo blkid -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
+    found=1
+    [ "$(sudo blkid -p -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ] || \
+      fail "MjolnirState is not a LUKS2 partition"
+    sudo cryptsetup luksOpen --key-file /dev/null "$part" mjolnir-probe >/dev/null 2>&1 || \
+      fail "cannot unlock MjolnirState with the empty key"
+    if [ "$(sudo blkid -p -o value -s TYPE /dev/mapper/mjolnir-probe 2>/dev/null || true)" != "btrfs" ]; then
+      sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
+      fail "MjolnirState is not formatted as btrfs"
+    fi
+    sudo cryptsetup luksClose mjolnir-probe >/dev/null 2>&1 || true
+  done
+  [ "$found" -eq 1 ] || fail "systemd-repart did not create MjolnirState"
+  pass "MjolnirState provisioned from the image's repart.d definition"
 }
 
 assert_needle() {
