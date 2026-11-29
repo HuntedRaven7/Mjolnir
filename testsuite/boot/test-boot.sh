@@ -278,8 +278,10 @@ provision_state_partition() {
   loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
     fail "cannot attach the installed disk for provisioning"
   CASE_LOOPS+=("$loop")
-  sudo systemd-repart --definitions="$defs" --discard=no --key-file=/dev/null \
-    "$loop" || fail "systemd-repart could not provision MjolnirState"
+  # On a loop-backed disk repart defaults to dry-run; require it to apply.
+  sudo systemd-repart --definitions="$defs" --dry-run=no --discard=no \
+    --key-file=/dev/null "$loop" || \
+    fail "systemd-repart could not provision MjolnirState"
   # The partition table changed underneath the loop device: reattach so the
   # new partition node exists before the checks below.
   sudo losetup -d "$loop" || true
