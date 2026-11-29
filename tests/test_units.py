@@ -88,6 +88,8 @@ def main() -> int:
             "enable mjolnir-state-unlocked.service", "unlock preset")
     require(failed, "ExecStart=/usr/bin/echo PCR policy", "PCR needle")
     require(failed, "ExecStart=/usr/bin/echo Failed to unseal", "unseal failure needle")
+    require(failed, "ExecStart=/usr/bin/echo MjolnirState: PCR unseal failed",
+            "distinctive unseal failure needle")
     # A bare `console` is not a valid StandardOutput= specifier: systemd drops
     # it and the needle never reaches the serial log. Both units must forward
     # through journald *and* the console (enabled by the signed cmdline).
@@ -101,7 +103,8 @@ def main() -> int:
     require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
     require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
     require(dracut, "/usr/bin/echo", "initramfs echo binary")
-    for needle in ("MjolnirState: unlocked", "PCR policy", "Failed to unseal"):
+    for needle in ("MjolnirState: unlocked", "PCR policy",
+                   "MjolnirState: PCR unseal failed"):
         require(boot, needle, "boot assertion needle")
     # The cases start from a disk whose encrypted state partition already
     # exists; otherwise repart creates it after cryptsetup has timed out.

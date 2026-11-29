@@ -151,8 +151,11 @@ the build-time `/etc/crypttab`.
 The unlock outcome has a stable serial contract. `mjolnir-state-unlocked.service`
 prints `MjolnirState: unlocked` after `var-lib-mjolnir.mount`. An `OnFailure=`
 drop-in on `systemd-cryptsetup@mjolnir-state.service` starts
-`mjolnir-state-unseal-failed.service`, which prints `PCR policy` and
-`Failed to unseal`. The drop-in and the failure unit are also sealed into the
+`mjolnir-state-unseal-failed.service`, which prints `PCR policy`,
+`Failed to unseal` and the distinctive `MjolnirState: PCR unseal failed`.
+The last one is what the boot assertions check: systemd-tpm2-setup also logs
+a generic `Failed to unseal` that is not a state cryptsetup failure. The
+drop-in and the failure unit are also sealed into the
 initramfs, because a PCR policy miss fails cryptsetup before switch-root. No
 key material changes and the PCR 7 plus signed PCR 11 binding is untouched.
 `testsuite/boot/test-boot.sh` boots two isolated OVMF plus swtpm cases against

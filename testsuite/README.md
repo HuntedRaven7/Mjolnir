@@ -45,8 +45,8 @@ establish the TPM2 enrollment, then reboot with the case's update:
 
 | Case | Update installed in the ESP | Required serial evidence |
 | --- | --- | --- |
-| signed | `uki-signed.efi` | `MjolnirState: unlocked`, no `Failed to unseal` |
-| unknown | `uki-unknown.efi` | `PCR policy` and `Failed to unseal`, no unlock |
+| signed | `uki-signed.efi` | `MjolnirState: unlocked`, no `MjolnirState: PCR unseal failed` |
+| unknown | `uki-unknown.efi` | `PCR policy` and `MjolnirState: PCR unseal failed`, no unlock |
 
 The needles come from image units, not from journal text the guest happens to
 emit. `mjolnir-state-unlocked.service` runs at `multi-user.target` when the
