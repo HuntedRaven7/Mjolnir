@@ -57,6 +57,10 @@ def main() -> int:
     generate_block = generate_block.split("      - name: Upload Secure Boot fixtures", 1)[0]
     if "if:" in generate_block:
         errors.append("fixture generation must run on PRs so the image gate exercises it")
+    provision_block = workflow.split("      - name: Provision Secure Boot fixtures", 1)[1]
+    provision_block = provision_block.split("      # The install checks", 1)[0]
+    if "SHA256SUMS" not in provision_block or "sha256sum -c" not in provision_block:
+        errors.append("downloaded fixtures are not verified against SHA256SUMS")
 
     docs = read("docs/SECUREBOOT-FIXTURES.md")
     if BASE_URL not in docs or not all(f in docs for f in ASSETS):

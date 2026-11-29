@@ -157,9 +157,13 @@ jobs:
             echo "The Secure Boot swtpm cases will record a SKIP."
             exit 0
           fi
-          for fixture in OVMF_VARS.enrolled.fd uki-signed.efi uki-unknown.efi; do
+          for fixture in OVMF_VARS.enrolled.fd uki-signed.efi uki-unknown.efi SHA256SUMS; do
             curl -fsSL "$FIXTURE_BASE_URL/$fixture" -o "$FIXTURE_DIR/$fixture"
           done
+          # The release tag is republished in place on every successful
+          # testing build, so verify the downloaded bytes against the
+          # release's own manifest before a boot case consumes them.
+          (cd "$FIXTURE_DIR" && sha256sum -c SHA256SUMS)
 
       # The install checks that bootc accepts the signed digest, and the OVMF
       # boot checks that the shell-free initramfs actually mounts the composefs
