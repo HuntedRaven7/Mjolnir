@@ -181,6 +181,7 @@ jobs:
             ${{ runner.temp }}/mjolnir-boot-test/secureboot-signed.log
             ${{ runner.temp }}/mjolnir-boot-test/secureboot-unknown.log
             ${{ runner.temp }}/mjolnir-boot-test/secureboot-*/enroll.log
+            ${{ runner.temp }}/mjolnir-boot-test/secureboot-*/tpm/swtpm.log
           if-no-files-found: warn
           retention-days: 90
 

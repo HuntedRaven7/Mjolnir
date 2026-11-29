@@ -382,6 +382,35 @@ boot_case() {
   pass "$label: serial log captured at $log"
 }
 
+# QEMU sends CMD_SHUTDOWN to swtpm when it exits, so the daemon terminates and
+# unlinks its control socket. Every boot therefore needs a fresh daemon on the
+# same tpmstate dir: the dir keeps enrollment state while the new process
+# resets volatile PCRs, which is what a real reboot does.
+start_swtpm() {
+  local cd="$1" tpm label old
+  tpm="$cd/tpm"
+  label=${cd##*/}
+  if [ -f "$tpm/swtpm.pid" ]; then
+    old=$(cat "$tpm/swtpm.pid")
+    # The pid file can outlive the daemon QEMU shut down. Never signal a pid
+    # that the kernel may have recycled for an unrelated process.
+    if kill -0 "$old" 2>/dev/null &&
+       tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q swtpm; then
+      kill "$old" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
+  "$SWTPM" socket --tpmstate "dir=$tpm" \
+    --ctrl "type=unixio,path=$tpm/swtpm.sock" \
+    --pid "file=$tpm/swtpm.pid" --tpm2 --daemon \
+    --log "file=$tpm/swtpm.log" || fail "swtpm did not start for $label"
+  for _ in $(seq 1 50); do
+    [ -S "$tpm/swtpm.sock" ] && break
+    sleep 0.1
+  done
+  [ -S "$tpm/swtpm.sock" ] || fail "swtpm socket did not appear for $label"
+}
+
 secureboot_cases() {
   local missing=0 f label cd tpm
   for f in "$VARS_ENROLLED" "$UKI_SIGNED" "$UKI_UNKNOWN"; do
@@ -412,27 +441,21 @@ secureboot_cases() {
 
     echo "==> Secure Boot case $label: enrolling state with the signed UKI"
     install_case_uki "$cd" "$UKI_SIGNED"
-    "$SWTPM" socket --tpmstate "dir=$tpm" \
-      --ctrl "type=unixio,path=$tpm/swtpm.sock" \
-      --pid "file=$tpm/swtpm.pid" --tpm2 --daemon || fail "swtpm did not start for $label"
-    for _ in $(seq 1 50); do
-      [ -S "$tpm/swtpm.sock" ] && break
-      sleep 0.1
-    done
-    [ -S "$tpm/swtpm.sock" ] || fail "swtpm socket did not appear for $label"
-
+    start_swtpm "$cd"
     boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_UNLOCK"
     assert_needle "$cd/enroll.log" "$NEEDLE_UNLOCK" "$label-enroll"
 
     if [ "$label" = signed ]; then
       echo "==> Secure Boot case signed: booting the signed update again"
       install_case_uki "$cd" "$UKI_SIGNED"
+      start_swtpm "$cd"
       boot_case signed "$SIGNED_LOG" "$cd" "$NEEDLE_UNLOCK"
       assert_needle "$SIGNED_LOG" "$NEEDLE_UNLOCK" signed
       assert_no_needle "$SIGNED_LOG" "$NEEDLE_FAILED" signed
     else
       echo "==> Secure Boot case unknown: booting the unknown PCR-key UKI"
       install_case_uki "$cd" "$UKI_UNKNOWN"
+      start_swtpm "$cd"
       boot_case unknown "$UNKNOWN_LOG" "$cd" "$NEEDLE_FAILED"
       assert_needle "$UNKNOWN_LOG" "$NEEDLE_PCR" unknown
       assert_needle "$UNKNOWN_LOG" "$NEEDLE_FAILED" unknown
