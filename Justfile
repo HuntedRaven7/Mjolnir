@@ -89,6 +89,7 @@ test:
     python3 tests/test_update_pins.py
     python3 tests/test_pins.py
     python3 tests/test_secureboot_fixtures.py
+    python3 tests/test_tpm_support.py
     python3 tests/test_image_contents.py "{{image_name}}:{{image_tag}}"
     python3 tests/test_boot_assets.py "{{image_name}}:{{image_tag}}"
 
