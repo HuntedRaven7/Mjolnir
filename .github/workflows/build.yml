@@ -173,7 +173,7 @@ jobs:
           FIXTURE_DIR: ${{ runner.temp }}/mjolnir-secureboot-fixtures
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 ovmf binutils swtpm systemd-repart
+          sudo apt-get install -y -qq qemu-system-x86 ovmf binutils swtpm swtpm-tools systemd-repart
           just boot-test
 
       - name: Upload Secure Boot serial logs

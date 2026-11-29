@@ -261,6 +261,7 @@ UKI_UNKNOWN="${UKI_UNKNOWN:-$FIXTURE_DIR/uki-unknown.efi}"
 SIGNED_LOG="${SIGNED_LOG:-$WORK/secureboot-signed.log}"
 UNKNOWN_LOG="${UNKNOWN_LOG:-$WORK/secureboot-unknown.log}"
 SWTPM="${SWTPM:-swtpm}"
+SWTPM_SETUP="${SWTPM_SETUP:-swtpm_setup}"
 NEEDLE_UNLOCK="${UNLOCK_NEEDLE:-MjolnirState: unlocked}"
 NEEDLE_PCR="${PCR_NEEDLE:-PCR policy}"
 NEEDLE_FAILED="${UNSEAL_FAIL_NEEDLE:-Failed to unseal}"
@@ -402,7 +403,7 @@ start_swtpm() {
   rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
   "$SWTPM" socket --tpmstate "dir=$tpm" \
     --ctrl "type=unixio,path=$tpm/swtpm.sock" \
-    --pid "file=$tpm/swtpm.pid" --tpm2 --daemon \
+    --pid "file=$tpm/swtpm.pid" --flags not-need-init --tpm2 --daemon \
     --log "file=$tpm/swtpm.log" || fail "swtpm did not start for $label"
   for _ in $(seq 1 50); do
     [ -S "$tpm/swtpm.sock" ] && break
@@ -429,6 +430,7 @@ secureboot_cases() {
     return 0
   fi
   need "$SWTPM"
+  need "$SWTPM_SETUP"
   provision_state_partition
 
   for label in signed unknown; do
@@ -436,6 +438,11 @@ secureboot_cases() {
     tpm="$cd/tpm"
     rm -rf "$cd"
     mkdir -p "$tpm"
+    # A bare swtpm socket on a fresh state dir leaves libtpms in failure mode,
+    # and the guest sees "AES-128-CFB missing?" instead of a usable TPM.
+    # Manufacture the state once per case; start_swtpm reuses it for both boots.
+    "$SWTPM_SETUP" --tpm2 --tpmstate "$tpm" --overwrite --pcr-banks sha256 ||
+      fail "swtpm_setup failed for $label"
     cp "$WORK/disk.raw" "$cd/disk.raw" || fail "cannot copy the disk for $label"
     cp "$VARS_ENROLLED" "$cd/vars.fd" || fail "cannot copy the variable store for $label"
 
