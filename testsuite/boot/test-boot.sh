@@ -171,6 +171,12 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
   -keyout "$WORK/ca.key" -out "$WORK/ca.crt" -subj /CN=MjolnirBootTest >/dev/null 2>&1 \
   || fail "could not generate the test client CA"
 CA_B64=$(base64 -w0 "$WORK/ca.crt") || fail "could not encode the test client CA"
+# Firstboot must not wait for a human on the console: an unpopulated volatile
+# /etc otherwise leaves systemd-firstboot.service prompting for a timezone and
+# blocks the local-fs units (including the state mount and unlock needle).
+# These are test-only credentials passed through SMBIOS, never image content.
+ROOTPW_B64=$(printf %s 'mjolnir-boot-test' | base64 -w0) || \
+  fail "could not encode the firstboot test password"
 
 timeout 300 sudo qemu-system-x86_64 \
   -m 2048 -smp 2 -enable-kvm -nographic \
@@ -353,6 +359,11 @@ boot_case() {
     -device tpm-tis,tpmdev=tpm0 \
     -smbios type=11,value=io.systemd.credential:mjolnir.boot-report=1 \
     -smbios "type=11,value=io.systemd.credential.binary:varlink-httpd.tls.trust=$CA_B64" \
+    -smbios type=11,value=io.systemd.credential:firstboot.locale=C.UTF-8 \
+    -smbios type=11,value=io.systemd.credential:firstboot.keymap=us \
+    -smbios type=11,value=io.systemd.credential:firstboot.timezone=UTC \
+    -smbios type=11,value=io.systemd.credential:firstboot.hostname=mjolnir \
+    -smbios "type=11,value=io.systemd.credential.binary:passwd.plaintext-password.root=$ROOTPW_B64" \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
     >"$log" 2>&1 &
   pid=$!
