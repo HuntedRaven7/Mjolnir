@@ -400,9 +400,13 @@ start_swtpm() {
       kill "$old" 2>/dev/null || true
     fi
   fi
-  rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
+  rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock" "$tpm/swtpm.sock.ctrl"
+  # QEMU's TPM chardev speaks the command protocol on the --server socket.
+  # --ctrl is a separate control channel; connecting QEMU there leaves the
+  # guest with no usable TPM device.
   "$SWTPM" socket --tpmstate "dir=$tpm" \
-    --ctrl "type=unixio,path=$tpm/swtpm.sock" \
+    --server "type=unixio,path=$tpm/swtpm.sock" \
+    --ctrl "type=unixio,path=$tpm/swtpm.sock.ctrl" \
     --pid "file=$tpm/swtpm.pid" --flags not-need-init --tpm2 --daemon \
     --log "file=$tpm/swtpm.log" || fail "swtpm did not start for $label"
   for _ in $(seq 1 50); do
