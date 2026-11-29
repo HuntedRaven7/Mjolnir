@@ -105,6 +105,12 @@ def main() -> int:
     # The cases start from a disk whose encrypted state partition already
     # exists; otherwise repart creates it after cryptsetup has timed out.
     require(boot, "provision_state_partition", "state partition provisioning")
+    # volatile /etc is seeded from factory /etc: the state units must be in
+    # local-fs.target's wants before the initial transaction is computed.
+    files_bst = "elements/config/files.bst"
+    for unit in ("var-lib-mjolnir.mount", "mjolnir-state-enroll.service",
+                 "mjolnir-state-unlocked.service"):
+        require(files_bst, unit, f"factory local-fs wants for {unit}")
 
     # Lid switches must never suspend an unattended node.
     logind = ROOT / "files/config/logind/50-ignore-lid.conf"

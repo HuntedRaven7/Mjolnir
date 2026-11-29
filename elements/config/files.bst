@@ -60,6 +60,16 @@ config:
     install -Dm644 /config/crictl.yaml "${root}/etc/crictl.yaml"
     install -Dm644 /config/presets/80-mjolnir.preset \
       "${root}/usr/lib/systemd/system-preset/80-mjolnir.preset"
+    # systemd.volatile=yes seeds /etc from /usr/share/factory/etc on every
+    # boot. Preset symlinks created once the manager starts are too late for
+    # local-fs.target's initial transaction, so stage the state wants here as
+    # well; otherwise var-lib-mjolnir.mount and the needle units never run.
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants"
+    for u in var-lib-mjolnir.mount mjolnir-state-enroll.service \
+             mjolnir-state-unlocked.service; do
+      ln -sf "/usr/lib/systemd/system/${u}" \
+        "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/${u}"
+    done
     mkdir -p "${root}/usr/lib/systemd/system"
     cp /config/systemd/*.service /config/systemd/*.socket /config/systemd/*.timer \
       "${root}/usr/lib/systemd/system/" 2>/dev/null || true
