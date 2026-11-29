@@ -279,9 +279,12 @@ provision_state_partition() {
     fail "cannot attach the installed disk for provisioning"
   CASE_LOOPS+=("$loop")
   # On a loop-backed disk repart defaults to dry-run; require it to apply.
+  # No --key-file: the definition's Encrypt=key-file then uses the empty key,
+  # exactly as systemd-repart.service does on the image's first boot. Passing
+  # an empty key file here instead produces a slot cryptsetup cannot open with
+  # try-empty-password.
   sudo systemd-repart --definitions="$defs" --dry-run=no --discard=no \
-    --key-file=/dev/null "$loop" || \
-    fail "systemd-repart could not provision MjolnirState"
+    "$loop" || fail "systemd-repart could not provision MjolnirState"
   # The partition table changed underneath the loop device: reattach so the
   # new partition node exists before the checks below.
   sudo losetup -d "$loop" || true
