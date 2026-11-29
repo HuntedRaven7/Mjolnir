@@ -66,6 +66,8 @@ config:
     install -Dm644 /config/crypttab /etc/crypttab
     install -Dm644 /config/dracut/50-mjolnir-tpm2.conf \
       /etc/dracut.conf.d/50-mjolnir-tpm2.conf
+    install -Dm644 /config/tmpfiles.d/mjolnir-initrd-pcr.conf \
+      /usr/lib/tmpfiles.d/mjolnir-initrd-pcr.conf
     # The PCR policy failure is reported by an OnFailure drop-in on the
     # cryptsetup instance. Stage both files for dracut's install_items so the
     # wires exist in the initramfs, not just in the booted rootfs.

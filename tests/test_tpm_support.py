@@ -27,6 +27,20 @@ def main() -> int:
     dracut = (ROOT / "files/config/dracut/50-mjolnir-tpm2.conf").read_text()
     if "libcryptsetup-token-systemd-tpm2.so" not in dracut:
         errors.append("initramfs has no systemd TPM2 cryptsetup token plugin")
+    if "mjolnir-initrd-pcr.conf" not in dracut:
+        errors.append("initramfs does not install the PCR artifact tmpfiles rule")
+
+    initrd_pcr = (ROOT / "files/config/tmpfiles.d/mjolnir-initrd-pcr.conf")
+    if not initrd_pcr.is_file():
+        errors.append("missing initramfs PCR artifact tmpfiles rule")
+    else:
+        text = initrd_pcr.read_text()
+        if "/.extra/tpm2-pcr-signature.json" not in text:
+            errors.append("initramfs rule does not copy the PCR signature")
+
+    initramfs = (ROOT / "elements/kernel/initramfs.bst").read_text()
+    if "mjolnir-initrd-pcr.conf" not in initramfs:
+        errors.append("initramfs element does not stage the PCR tmpfiles rule")
 
     if errors:
         for error in errors:
