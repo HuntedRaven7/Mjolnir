@@ -88,6 +88,8 @@ def main() -> int:
             "enable mjolnir-state-unlocked.service", "unlock preset")
     require(failed, "ExecStart=/usr/bin/echo PCR policy", "PCR needle")
     require(failed, "ExecStart=/usr/bin/echo Failed to unseal", "unseal failure needle")
+    require(failed, "ExecStart=/usr/bin/echo MjolnirState: PCR policy miss",
+            "distinctive PCR needle")
     require(failed, "ExecStart=/usr/bin/echo MjolnirState: PCR unseal failed",
             "distinctive unseal failure needle")
     # A bare `console` is not a valid StandardOutput= specifier: systemd drops
@@ -103,7 +105,7 @@ def main() -> int:
     require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
     require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
     require(dracut, "/usr/bin/echo", "initramfs echo binary")
-    for needle in ("MjolnirState: unlocked", "PCR policy",
+    for needle in ("MjolnirState: unlocked", "MjolnirState: PCR policy miss",
                    "MjolnirState: PCR unseal failed"):
         require(boot, needle, "boot assertion needle")
     # The cases start from a disk whose encrypted state partition already

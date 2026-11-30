@@ -9,9 +9,11 @@ Type=oneshot
 # running in the initramfs and the signed cmdline forwards it to ttyS0.
 ExecStart=/usr/bin/echo PCR policy
 ExecStart=/usr/bin/echo Failed to unseal
-# Distinctive needle: systemd-tpm2-setup also logs "Failed to unseal", so the
-# boot assertions must not match that generic string. Keep the two lines above
+# Distinctive needles: systemd-tpm2-setup logs "Failed to unseal" and
+# systemd-pcrlock logs "Calculated new PCR policy" on a healthy boot, so the
+# assertions must not match those generic strings. Keep the two lines above
 # for the downstream consumer that greps them.
+ExecStart=/usr/bin/echo MjolnirState: PCR policy miss
 ExecStart=/usr/bin/echo MjolnirState: PCR unseal failed
 StandardOutput=journal+console
 StandardError=journal+console

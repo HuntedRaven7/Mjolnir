@@ -142,35 +142,43 @@ jobs:
           max-layers: "128"
           source-date-epoch: auto
 
-      # The image repository publishes these three assets alongside a release.
-      # When the base URL is not configured the boot test records a SKIP for the
-      # Secure Boot cases; it never relaxes an assertion.
-      - name: Provision Secure Boot fixtures
-        env:
-          FIXTURE_BASE_URL: ${{ vars.SECUREBOOT_FIXTURE_BASE_URL }}
-          FIXTURE_DIR: ${{ runner.temp }}/mjolnir-secureboot-fixtures
+      # Generate the unlock fixtures from this build's own signing artifacts.
+      # The PCR signing key and the measured kernel/initrd/cmdline are
+      # build-specific, so release assets from another build cannot prove
+      # that this image's signed PCR 11 policy unseals MjolnirState.
+      - name: Generate Secure Boot fixtures
         run: |
           set -euo pipefail
-          mkdir -p "$FIXTURE_DIR"
-          if [ -z "$FIXTURE_BASE_URL" ]; then
-            echo "NOTICE: SECUREBOOT_FIXTURE_BASE_URL is not configured."
-            echo "The Secure Boot swtpm cases will record a SKIP."
-            exit 0
-          fi
-          for fixture in OVMF_VARS.enrolled.fd uki-signed.efi uki-unknown.efi SHA256SUMS; do
-            curl -fsSL "$FIXTURE_BASE_URL/$fixture" -o "$FIXTURE_DIR/$fixture"
+          sudo apt-get install -y -qq python3-cryptography ovmf binutils unzip
+          # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
+          # owned by root, which breaks the unprivileged `just bst` below.
+          RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNTIME_DIR/crun" 2>/dev/null || true
+          just fixtures
+
+      - name: Provision Secure Boot fixtures
+        env:
+          FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
+        run: |
+          set -euo pipefail
+          for fixture in OVMF_VARS.enrolled.fd uki-signed.efi uki-unknown.efi; do
+            test -s "$FIXTURE_DIR/$fixture"
           done
-          # The release tag is republished in place on every successful
-          # testing build, so verify the downloaded bytes against the
-          # release's own manifest before a boot case consumes them.
           (cd "$FIXTURE_DIR" && sha256sum -c SHA256SUMS)
+
+      - name: Upload Secure Boot fixtures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mjolnir-secureboot-fixtures
+          path: fixtures-out/
+          retention-days: 90
 
       # The install checks that bootc accepts the signed digest, and the OVMF
       # boot checks that the shell-free initramfs actually mounts the composefs
       # root and reaches user space. A static content check cannot prove that.
       - name: Install and boot test (OVMF)
         env:
-          FIXTURE_DIR: ${{ runner.temp }}/mjolnir-secureboot-fixtures
+          FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 ovmf binutils swtpm swtpm-tools systemd-repart
@@ -302,27 +310,6 @@ jobs:
           fi
           just cache-push
 
-      # The unlock fixtures used by Gram's OVMF + swtpm harness. They come
-      # from the same signing-only artifacts as this image, so uki-signed.efi
-      # carries the PCR policy that unseals the state of the image built here.
-      # Generate on every PR so the image gate exercises this code; only the
-      # publication job below is restricted to testing and manual dispatch.
-      - name: Generate Secure Boot fixtures
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y -qq python3-cryptography ovmf binutils unzip
-          # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
-          # owned by root, which breaks the unprivileged `just bst` below.
-          RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-          sudo chown -R "$(id -u):$(id -g)" "$RUNTIME_DIR/crun" 2>/dev/null || true
-          just fixtures
-
-      - name: Upload Secure Boot fixtures
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mjolnir-secureboot-fixtures
-          path: fixtures-out/
-          retention-days: 90
 
   # Publishes the three public fixtures to a stable release tag so Gram's
   # curl-based provisioning needs no URL changes. Kept separate from `image`

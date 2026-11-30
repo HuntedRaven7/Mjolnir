@@ -63,9 +63,12 @@ log both before and after switch-root.
 
 ### Fixtures
 
-The three fixtures are release assets of this repository, published by the
-Secure Boot fixture work. The harness reads them from `FIXTURE_DIR`, which
-defaults to `$RUNNER_TEMP/mjolnir-secureboot-fixtures`:
+The three fixtures are generated from the same signing artifacts as the image
+under test by `just fixtures` (CI runs this before the boot test). Their PCR
+signature and measured kernel/initrd/cmdline therefore belong to this build.
+The harness reads them from `FIXTURE_DIR`, which defaults to `fixtures-out/` in
+the repository root. The published release assets are for the downstream Gram
+harness, not for this gate:
 
 | File | Meaning |
 | --- | --- |
@@ -76,8 +79,7 @@ defaults to `$RUNNER_TEMP/mjolnir-secureboot-fixtures`:
 Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
 `UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
 `GRACE_SECONDS`, and the three needle overrides `UNLOCK_NEEDLE`, `PCR_NEEDLE`,
-`UNSEAL_FAIL_NEEDLE`. CI sets `FIXTURE_DIR` from the
-`SECUREBOOT_FIXTURE_BASE_URL` repository variable. With no variable configured
-the two cases write SKIP logs and the run stays green; the assertions in the
-script and the static checks in `tests/test_units.py` still run on every PR.
+`UNSEAL_FAIL_NEEDLE`. With no fixtures in `FIXTURE_DIR` the two cases write
+SKIP logs and the run stays green; the assertions in the script and the static
+checks in `tests/test_units.py` still run on every PR.
 Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.
