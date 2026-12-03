@@ -14,6 +14,7 @@ RemainAfterExit=yes
 # PCR 7 (Secure Boot state) and a signed PCR 11 policy. The public key and
 # signature are the public artifacts embedded in the signed UKI and exposed by
 # systemd-stub at /run/systemd/. No key material is ever read from the repo.
+ExecStart=/usr/bin/echo MjolnirState: enrollment starting
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-empty --wipe-slot=empty --tpm2-device=auto --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
 ExecStart=/usr/bin/touch /var/lib/mjolnir/.tpm2-enrolled
 # Completion is observable: the harness must not shut the VM down while

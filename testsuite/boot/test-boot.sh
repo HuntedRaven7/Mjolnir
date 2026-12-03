@@ -264,6 +264,7 @@ SWTPM="${SWTPM:-swtpm}"
 SWTPM_SETUP="${SWTPM_SETUP:-swtpm_setup}"
 NEEDLE_UNLOCK="${UNLOCK_NEEDLE:-MjolnirState: unlocked}"
 NEEDLE_ENROLL="${ENROLL_NEEDLE:-MjolnirState: PCR policy enrolled}"
+NEEDLE_ENROLL_START="${ENROLL_START_NEEDLE:-MjolnirState: enrollment starting}"
 NEEDLE_PCR="${PCR_NEEDLE:-MjolnirState: PCR policy miss}"
 NEEDLE_FAILED="${UNSEAL_FAIL_NEEDLE:-MjolnirState: PCR unseal failed}"
 BOOT_WAIT="${BOOT_WAIT:-180}"
@@ -456,6 +457,9 @@ secureboot_cases() {
     # slot. Killing the VM after that needle left the empty-key slot in place
     # and the unknown UKI unlocked without any PCR miss to report.
     boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"
+    # Asserting the start needle first tells a skipped unit (condition failed)
+    # apart from a cryptenroll that failed after the unit actually started.
+    assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL_START" "$label-enroll"
     assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL" "$label-enroll"
     assert_needle "$cd/enroll.log" "$NEEDLE_UNLOCK" "$label-enroll"
 
