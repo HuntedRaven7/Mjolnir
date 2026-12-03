@@ -4,7 +4,6 @@ Documentation=man:systemd-cryptenroll(1)
 DefaultDependencies=no
 ConditionPathExists=!/var/lib/mjolnir/.tpm2-enrolled
 After=cryptsetup.target systemd-cryptsetup@mjolnir-state.service
-Requires=systemd-cryptsetup@mjolnir-state.service
 
 [Service]
 Type=oneshot
