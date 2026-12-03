@@ -311,9 +311,17 @@ provision_state_partition() {
   pass "MjolnirState provisioned from the image's repart.d definition"
 }
 
+# Surface guest-side errors in the CI annotation, not just the job log tail.
+log_diagnostics() {
+  grep -aiE 'cryptenroll|tpm2|Failed|error|No such|denied|invalid' "$1" 2>/dev/null | \
+    tail -12 | tr '\n' ' ' | cut -c1-900
+}
+
 assert_needle() {
   local log="$1" needle="$2" label="$3"
-  grep -aqF "$needle" "$log" || fail "$label: missing serial needle '$needle' in $log"
+  if ! grep -aqF "$needle" "$log"; then
+    fail "$label: missing serial needle '$needle' in $log; guest: $(log_diagnostics "$log")"
+  fi
   pass "$label: serial needle '$needle'"
 }
 
