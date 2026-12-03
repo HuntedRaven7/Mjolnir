@@ -105,9 +105,12 @@ def main() -> int:
     require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
     require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
     require(dracut, "/usr/bin/echo", "initramfs echo binary")
-    for needle in ("MjolnirState: unlocked", "MjolnirState: PCR policy miss",
-                   "MjolnirState: PCR unseal failed"):
+    for needle in ("MjolnirState: unlocked", "MjolnirState: PCR policy enrolled",
+                   "MjolnirState: PCR policy miss", "MjolnirState: PCR unseal failed"):
         require(boot, needle, "boot assertion needle")
+    # The enroll VM must be kept alive until cryptenroll has bound the slot.
+    require(boot, 'boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"',
+            "enrollment-gated enroll boot")
     # The cases start from a disk whose encrypted state partition already
     # exists; otherwise repart creates it after cryptsetup has timed out.
     require(boot, "provision_state_partition", "state partition provisioning")
@@ -120,8 +123,12 @@ def main() -> int:
     require(files_bst, "multi-user.target.wants/${u}", "factory multi-user wants loop")
     for unit in ("mjolnir-state-enroll.service", "mjolnir-state-unlocked.service"):
         require(files_bst, unit, f"factory multi-user wants for {unit}")
-    require("files/config/systemd/mjolnir-state-enroll.service",
-            "WantedBy=multi-user.target", "enrollment target")
+    enroll = "files/config/systemd/mjolnir-state-enroll.service"
+    require(enroll, "WantedBy=multi-user.target", "enrollment target")
+    require(enroll, "ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled",
+            "enrollment completion needle")
+    require(enroll, "StandardOutput=journal+console", "journal+console output")
+    require(enroll, "StandardError=journal+console", "journal+console error output")
 
     # Lid switches must never suspend an unattended node.
     logind = ROOT / "files/config/logind/50-ignore-lid.conf"

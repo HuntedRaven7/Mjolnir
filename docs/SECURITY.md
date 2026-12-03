@@ -148,8 +148,10 @@ The initramfs is built with the dracut `crypt` module and the systemd TPM2
 cryptsetup token plugin, whose ELF dependencies pull in `tpm2-tss`. It includes
 the build-time `/etc/crypttab`.
 
-The unlock outcome has a stable serial contract. `mjolnir-state-unlocked.service`
-prints `MjolnirState: unlocked` after `var-lib-mjolnir.mount`. An `OnFailure=`
+The unlock outcome has a stable serial contract. `mjolnir-state-enroll.service`
+prints `MjolnirState: PCR policy enrolled` once the TPM2 slot is bound, and
+`mjolnir-state-unlocked.service` prints `MjolnirState: unlocked` after
+`var-lib-mjolnir.mount`. An `OnFailure=`
 drop-in on `systemd-cryptsetup@mjolnir-state.service` starts
 `mjolnir-state-unseal-failed.service`, which prints `PCR policy`,
 `Failed to unseal` and the distinctive `MjolnirState: PCR policy miss` and
@@ -160,7 +162,9 @@ drop-in and the failure unit are also sealed into the
 initramfs, because a PCR policy miss fails cryptsetup before switch-root. No
 key material changes and the PCR 7 plus signed PCR 11 binding is untouched.
 `testsuite/boot/test-boot.sh` boots two isolated OVMF plus swtpm cases against
-the published signed and unknown-key UKIs and asserts those needles; see
+the signed and unknown-key UKIs and asserts those needles. The harness keeps
+each enroll VM alive until the enrollment needle appears, so it cannot mistake
+the empty-key slot provisioned by `systemd-repart` for a PCR-bound slot; see
 [testsuite/README.md](../testsuite/README.md) for the fixture contract.
 
 ## Factory reset

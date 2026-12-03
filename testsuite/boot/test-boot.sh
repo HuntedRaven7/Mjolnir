@@ -263,6 +263,7 @@ UNKNOWN_LOG="${UNKNOWN_LOG:-$WORK/secureboot-unknown.log}"
 SWTPM="${SWTPM:-swtpm}"
 SWTPM_SETUP="${SWTPM_SETUP:-swtpm_setup}"
 NEEDLE_UNLOCK="${UNLOCK_NEEDLE:-MjolnirState: unlocked}"
+NEEDLE_ENROLL="${ENROLL_NEEDLE:-MjolnirState: PCR policy enrolled}"
 NEEDLE_PCR="${PCR_NEEDLE:-MjolnirState: PCR policy miss}"
 NEEDLE_FAILED="${UNSEAL_FAIL_NEEDLE:-MjolnirState: PCR unseal failed}"
 BOOT_WAIT="${BOOT_WAIT:-180}"
@@ -449,7 +450,13 @@ secureboot_cases() {
     echo "==> Secure Boot case $label: enrolling state with the signed UKI"
     install_case_uki "$cd" "$UKI_SIGNED"
     start_swtpm "$cd"
-    boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_UNLOCK"
+    # Wait for enrollment, not just the unlock needle: under systemd.volatile=yes
+    # both units are wanted by multi-user.target with no ordering between them,
+    # so the unlock needle can print while cryptenroll is still binding the TPM2
+    # slot. Killing the VM after that needle left the empty-key slot in place
+    # and the unknown UKI unlocked without any PCR miss to report.
+    boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"
+    assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL" "$label-enroll"
     assert_needle "$cd/enroll.log" "$NEEDLE_UNLOCK" "$label-enroll"
 
     if [ "$label" = signed ]; then

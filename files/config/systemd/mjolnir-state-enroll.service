@@ -16,6 +16,14 @@ RemainAfterExit=yes
 # systemd-stub at /run/systemd/. No key material is ever read from the repo.
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-empty --wipe-slot=empty --tpm2-device=auto --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
 ExecStart=/usr/bin/touch /var/lib/mjolnir/.tpm2-enrolled
+# Completion is observable: the harness must not shut the VM down while
+# cryptenroll is still binding the TPM2 slot. Without this needle the unlock
+# needle alone cannot distinguish a PCR-bound slot from the empty-key slot
+# provisioned by systemd-repart.
+ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled
+# The needle must reach the serial console, not just the journal.
+StandardOutput=journal+console
+StandardError=journal+console
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
