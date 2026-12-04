@@ -314,8 +314,8 @@ provision_state_partition() {
 # Surface guest-side errors in the CI annotation, not just the job log tail.
 log_diagnostics() {
   tr '\r' '\n' < "$1" 2>/dev/null | \
-    grep -aE 'systemd-cryptenroll\[|systemctl\[|mjolnir-state-enroll\.service|MjolnirState:' | \
-    head -20 | tr '\n' ' ' | cut -c1-2000
+    grep -aE 'MjolnirState:|cryptsetup|cryptenroll|enroll\.service|busy|read lock|Failed to' | \
+    head -15 | tr '\n' ' ' | cut -c1-2000
 }
 
 assert_needle() {
