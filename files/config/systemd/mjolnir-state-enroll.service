@@ -28,9 +28,9 @@ ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
 # cryptenroll cannot edit the header while the volume is mounted. Release the
 # mapping for the duration of enrollment and restore it afterwards.
 ExecStartPre=-/usr/bin/systemctl stop var-lib-mjolnir.mount
-ExecStartPre=-/usr/bin/systemctl stop systemd-cryptsetup@mjolnir-state.service
+ExecStartPre=-/usr/lib/systemd/systemd-cryptsetup detach mjolnir-state
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-key-file=/dev/null --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
-ExecStart=-/usr/bin/systemctl start systemd-cryptsetup@mjolnir-state.service
+ExecStart=-/usr/lib/systemd/systemd-cryptsetup attach mjolnir-state /dev/disk/by-partlabel/MjolnirState - tpm2-device=/dev/tpm0,try-empty-password,headless,x-initrd.attach
 ExecStart=-/usr/bin/systemctl start var-lib-mjolnir.mount
 ExecStart=/usr/bin/touch /var/lib/mjolnir/.tpm2-enrolled
 # Completion is observable: the harness must not shut the VM down while
