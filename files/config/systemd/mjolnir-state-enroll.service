@@ -20,7 +20,11 @@ ExecStartPre=/usr/bin/test -f /run/systemd/tpm2-pcr-public-key.pem
 # in crypttab (see files/config/crypttab).
 ExecStartPre=/usr/bin/test -c /dev/tpm0
 ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
-ExecStart=/usr/bin/systemd-cryptenroll --unlock-empty --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
+# This systemd predates --unlock-empty (added in 262). An empty key file is
+# the equivalent non-interactive way to open the empty-key slot: /dev/null
+# reads as an empty passphrase and avoids an ask-password prompt that would
+# hang the headless VM.
+ExecStart=/usr/bin/systemd-cryptenroll --unlock-key-file=/dev/null --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
 ExecStart=/usr/bin/touch /var/lib/mjolnir/.tpm2-enrolled
 # Completion is observable: the harness must not shut the VM down while
 # cryptenroll is still binding the TPM2 slot. Without this needle the unlock
