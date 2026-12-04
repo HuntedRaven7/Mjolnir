@@ -24,7 +24,14 @@ ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
 # the equivalent non-interactive way to open the empty-key slot: /dev/null
 # reads as an empty passphrase and avoids an ask-password prompt that would
 # hang the headless VM.
+# libcryptsetup's lock is held for as long as the state mapping is active, so
+# cryptenroll cannot edit the header while the volume is mounted. Release the
+# mapping for the duration of enrollment and restore it afterwards.
+ExecStartPre=/usr/bin/systemctl stop var-lib-mjolnir.mount
+ExecStartPre=/usr/bin/systemctl stop systemd-cryptsetup@mjolnir-state.service
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-key-file=/dev/null --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
+ExecStart=/usr/bin/systemctl start systemd-cryptsetup@mjolnir-state.service
+ExecStart=/usr/bin/systemctl start var-lib-mjolnir.mount
 ExecStart=/usr/bin/touch /var/lib/mjolnir/.tpm2-enrolled
 # Completion is observable: the harness must not shut the VM down while
 # cryptenroll is still binding the TPM2 slot. Without this needle the unlock
