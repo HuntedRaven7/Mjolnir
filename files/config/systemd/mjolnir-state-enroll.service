@@ -2,6 +2,8 @@
 Description=Enroll MjolnirState to the signed PCR 11 TPM2 policy
 Documentation=man:systemd-cryptenroll(1)
 DefaultDependencies=no
+Environment=SYSTEMD_LOG_LEVEL=debug
+TimeoutStartSec=30s
 ConditionPathExists=!/var/lib/mjolnir/.tpm2-enrolled
 After=cryptsetup.target systemd-cryptsetup@mjolnir-state.service
 

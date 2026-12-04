@@ -313,8 +313,7 @@ provision_state_partition() {
 
 # Surface guest-side errors in the CI annotation, not just the job log tail.
 log_diagnostics() {
-  awk '/MjolnirState: enrollment starting/{found=1; n=0} found && n++ < 40 {print}' \
-    "$1" 2>/dev/null | tr '\n' ' ' | cut -c1-2000
+  tail -30 "$1" 2>/dev/null | tr '\n' ' ' | cut -c1-2000
 }
 
 assert_needle() {
