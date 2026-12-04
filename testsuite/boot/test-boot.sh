@@ -313,8 +313,9 @@ provision_state_partition() {
 
 # Surface guest-side errors in the CI annotation, not just the job log tail.
 log_diagnostics() {
-  grep -aiE 'cryptenroll|tpm2|Failed|error|No such|denied|invalid' "$1" 2>/dev/null | \
-    tail -12 | tr '\n' ' ' | cut -c1-900
+  grep -aiE -A3 -B3 \
+    'MjolnirState: enrollment|cryptenroll|systemd-cryptsetup|tpm2|PCR policy|Failed to start' \
+    "$1" 2>/dev/null | head -60 | tr '\n' ' ' | cut -c1-1600
 }
 
 assert_needle() {
