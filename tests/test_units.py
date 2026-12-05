@@ -134,6 +134,8 @@ def main() -> int:
             "dracut installs enrollment wants")
     enroll = "files/config/systemd/mjolnir-state-enroll.service"
     require(enroll, "Before=cryptsetup.target", "enrollment before cryptsetup")
+    require(enroll, "dev-disk-by\\x2dpartlabel-MjolnirState.device",
+            "enrollment waits for the state partition")
     require(enroll, "ConditionPathExists=/run/credentials/@system/mjolnir.enroll",
             "enrollment credential gate")
     require(enroll, "ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting",

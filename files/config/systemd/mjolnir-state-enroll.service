@@ -3,7 +3,8 @@ Description=Enroll MjolnirState to the signed PCR 11 TPM2 policy
 DefaultDependencies=no
 # Run in the initrd, before cryptsetup attaches the empty-key mapping.
 # cryptenroll cannot edit the LUKS header while that mapping holds its lock.
-After=systemd-tmpfiles-setup.service systemd-repart.service
+After=systemd-tmpfiles-setup.service systemd-repart.service dev-disk-by\x2dpartlabel-MjolnirState.device
+Requires=dev-disk-by\x2dpartlabel-MjolnirState.device
 Before=cryptsetup.target initrd-root-fs.target
 # The harness passes this SMBIOS credential only on the first boot of a case.
 ConditionPathExists=/run/credentials/@system/mjolnir.enroll
