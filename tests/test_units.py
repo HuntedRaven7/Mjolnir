@@ -133,8 +133,9 @@ def main() -> int:
     require(dracut, "cryptsetup.target.wants/mjolnir-state-enroll.service",
             "dracut installs enrollment wants")
     enroll = "files/config/systemd/mjolnir-state-enroll.service"
-    require(enroll, "Before=cryptsetup.target", "enrollment before cryptsetup")
-    require(enroll, "Before=cryptsetup.target systemd-cryptsetup@mjolnir\\x2dstate.service",
+    require(enroll, "Before=initrd-root-device.target cryptsetup.target",
+            "enrollment before cryptsetup")
+    require(enroll, "systemd-cryptsetup@mjolnir\\x2dstate.service",
             "enrollment before the state cryptsetup instance")
     require(enroll, "dev-disk-by\\x2dpartlabel-MjolnirState.device",
             "enrollment waits for the state partition")

@@ -6,7 +6,7 @@ DefaultDependencies=no
 After=systemd-tmpfiles-setup.service systemd-repart.service dev-disk-by\x2dpartlabel-MjolnirState.device
 Requires=dev-disk-by\x2dpartlabel-MjolnirState.device
 Wants=systemd-tmpfiles-setup.service systemd-repart.service
-Before=cryptsetup.target systemd-cryptsetup@mjolnir\x2dstate.service initrd-root-fs.target
+Before=initrd-root-device.target cryptsetup.target systemd-cryptsetup@mjolnir\x2dstate.service initrd-root-fs.target
 # The harness passes this SMBIOS credential only on the first boot of a case.
 ConditionPathExists=/run/credentials/@system/mjolnir.enroll
 
@@ -16,9 +16,6 @@ RemainAfterExit=yes
 StandardOutput=journal+console
 StandardError=journal+console
 ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
-ExecStartPre=-/usr/bin/mkdir -p /run/cryptsetup
-ExecStartPre=-/usr/bin/systemctl list-units --all --no-pager 'systemd-cryptsetup*'
-ExecStartPre=-/usr/bin/ls -l /run/cryptsetup
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-key-file=/dev/null --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
 ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled
 NoNewPrivileges=yes
