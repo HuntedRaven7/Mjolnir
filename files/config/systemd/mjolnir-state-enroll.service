@@ -17,6 +17,7 @@ StandardOutput=journal+console
 StandardError=journal+console
 ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
 ExecStartPre=-/usr/bin/mkdir -p /run/cryptsetup
+ExecStartPre=-/usr/bin/systemctl list-units --all --no-pager 'systemd-cryptsetup*'
 ExecStartPre=-/usr/bin/ls -l /run/cryptsetup
 ExecStart=/usr/bin/systemd-cryptenroll --unlock-key-file=/dev/null --wipe-slot=empty --tpm2-device=/dev/tpm0 --tpm2-pcrs=7 --tpm2-public-key=/run/systemd/tpm2-pcr-public-key.pem --tpm2-public-key-pcrs=11 /dev/disk/by-partlabel/MjolnirState
 ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled
