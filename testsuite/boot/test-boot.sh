@@ -314,8 +314,8 @@ provision_state_partition() {
 log_diagnostics() {
   tr '\r' '\n' < "$1" 2>/dev/null | \
     awk '/MjolnirState: enrollment starting/{found=1; next} found' | \
-    grep -aE 'cryptenroll|cryptsetup|enroll\.service|MjolnirState:|busy|lock|Failed' | \
-    head -15 | tr '\n' ' ' | cut -c1-2000
+    grep -aE 'cryptenroll|cryptsetup|enroll\.service|MjolnirState:|busy|lock|Failed|TPM|parms|Cfb|CFB' | \
+    head -20 | tr '\n' ' ' | cut -c1-2000
 }
 
 assert_needle() {
@@ -416,7 +416,7 @@ start_swtpm() {
   rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
   "$SWTPM" socket --tpmstate "dir=$tpm" \
     --ctrl "type=unixio,path=$tpm/swtpm.sock" \
-    --pid "file=$tpm/swtpm.pid" --flags not-need-init --tpm2 --daemon \
+    --pid "file=$tpm/swtpm.pid" --tpm2 --daemon \
     --log "file=$tpm/swtpm.log" || fail "swtpm did not start for $label"
   for _ in $(seq 1 50); do
     [ -S "$tpm/swtpm.sock" ] && break

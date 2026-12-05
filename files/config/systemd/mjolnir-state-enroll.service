@@ -13,6 +13,7 @@ ConditionPathExists=/run/credentials/@system/mjolnir.enroll
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+Environment=SYSTEMD_LOG_LEVEL=debug
 StandardOutput=journal+console
 StandardError=journal+console
 ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting
