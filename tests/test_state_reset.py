@@ -155,7 +155,7 @@ def check() -> list[str]:
     enroll = text("files/config/systemd/mjolnir-state-enroll.service")
     for fragment in (
         "--wipe-slot=empty", "--tpm2-device=/dev/tpm0", "--tpm2-pcrs=7",
-        "--tpm2-public-key-pcrs=11", "ExecStartPre=/usr/bin/test ! -e /var/lib/mjolnir/.tpm2-enrolled",
+        "--tpm2-public-key-pcrs=11", "Before=cryptsetup.target",
     ):
         if fragment not in enroll:
             errors.append(f"state enrollment unit: missing {fragment}")

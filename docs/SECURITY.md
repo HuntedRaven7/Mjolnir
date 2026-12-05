@@ -132,9 +132,11 @@ the CRD schema allows that field only for the verifier.
 ## Encrypted state and signed PCR 11 policy
 
 `MjolnirState` is a LUKS2 partition created by `systemd-repart` with an empty
-first-boot slot. `mjolnir-state-enroll.service` replaces that slot with a TPM2
-enrollment bound to **PCR 7** (Secure Boot state) and a **signed PCR 11
-policy**. Enrollment uses `systemd-cryptenroll` and fails closed when the
+first-boot slot. `mjolnir-state-enroll.service` runs in the initrd before
+cryptsetup takes the LUKS lock and replaces that slot with a TPM2 enrollment
+bound to **PCR 7** (Secure Boot state) and a **signed PCR 11
+policy**. It is gated by the `mjolnir.enroll` credential, which provisioning
+passes only on the first boot. Enrollment uses `systemd-cryptenroll` and fails closed when the
 signature or public key from the signed UKI is absent.
 
 The PCR signing key is generated or injected only in the signing-only

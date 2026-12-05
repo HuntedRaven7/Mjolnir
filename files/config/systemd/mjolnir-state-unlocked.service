@@ -5,11 +5,6 @@ DefaultDependencies=no
 # under systemd.volatile=yes. multi-user.target is late enough, and the
 # decrypted mapping is the actual proof that the state key unsealed.
 After=systemd-cryptsetup@mjolnir-state.service
-# Pull enrollment in from a unit that is already proven to run in the image.
-# The factory wants symlinks under /etc are not reliable under
-# systemd.volatile=yes, so multi-user.target.wants alone can skip enrollment.
-Wants=mjolnir-state-enroll.service
-After=mjolnir-state-enroll.service
 ConditionPathExists=/dev/disk/by-label/MjolnirState
 
 [Service]

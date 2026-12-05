@@ -105,8 +105,7 @@ def main() -> int:
     require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
     require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
     require(dracut, "/usr/bin/echo", "initramfs echo binary")
-    for needle in ("MjolnirState: unlocked", "MjolnirState: enrollment marker absent",
-                   "MjolnirState: enrollment starting",
+    for needle in ("MjolnirState: unlocked", "MjolnirState: enrollment starting",
                    "MjolnirState: PCR policy enrolled", "MjolnirState: PCR policy miss",
                    "MjolnirState: PCR unseal failed"):
         require(boot, needle, "boot assertion needle")
@@ -116,19 +115,24 @@ def main() -> int:
     # The cases start from a disk whose encrypted state partition already
     # exists; otherwise repart creates it after cryptsetup has timed out.
     require(boot, "provision_state_partition", "state partition provisioning")
-    # volatile /etc is seeded from factory /etc: the mount must be in
-    # local-fs.target's wants, and the enrollment and needle units in
-    # multi-user.target's wants, before their transactions are computed.
+    # volatile /etc is seeded from factory /etc: the mount and the unlock
+    # needle must be in their target wants before transactions are computed.
     files_bst = "elements/config/files.bst"
     require(files_bst, "local-fs.target.wants/var-lib-mjolnir.mount",
             "factory local-fs wants for the state mount")
-    require(files_bst, "multi-user.target.wants/${u}", "factory multi-user wants loop")
-    for unit in ("mjolnir-state-enroll.service", "mjolnir-state-unlocked.service"):
-        require(files_bst, unit, f"factory multi-user wants for {unit}")
+    require(files_bst, "multi-user.target.wants/mjolnir-state-unlocked.service",
+            "factory multi-user wants for the unlock needle")
+
+    # Enrollment runs in the initrd, before cryptsetup holds the LUKS lock.
+    initramfs_bst = "elements/kernel/initramfs.bst"
+    require(initramfs_bst, "/config/systemd/mjolnir-state-enroll.service",
+            "initramfs enrollment unit")
+    require(initramfs_bst, "cryptsetup.target.wants/mjolnir-state-enroll.service",
+            "initramfs enrollment wants")
     enroll = "files/config/systemd/mjolnir-state-enroll.service"
-    require(enroll, "WantedBy=multi-user.target", "enrollment target")
-    require(enroll, "ExecStartPre=/usr/bin/echo MjolnirState: enrollment marker absent",
-            "enrollment marker needle")
+    require(enroll, "Before=cryptsetup.target", "enrollment before cryptsetup")
+    require(enroll, "ConditionPathExists=/run/credentials/@system/mjolnir.enroll",
+            "enrollment credential gate")
     require(enroll, "ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting",
             "enrollment start needle")
     require(enroll, "ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled",

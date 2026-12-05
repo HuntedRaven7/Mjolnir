@@ -48,9 +48,11 @@ establish the TPM2 enrollment, then reboot with the case's update:
 | signed | `uki-signed.efi` | `MjolnirState: unlocked`, no `MjolnirState: PCR unseal failed` |
 | unknown | `uki-unknown.efi` | `MjolnirState: PCR policy miss` and `MjolnirState: PCR unseal failed`, no unlock |
 
-Each case's first boot must also print `MjolnirState: enrollment marker absent`,
-`MjolnirState: enrollment starting` and then `MjolnirState: PCR policy enrolled`
-from `mjolnir-state-enroll.service`.
+Each case's first boot must also print `MjolnirState: enrollment starting` and
+then `MjolnirState: PCR policy enrolled` from `mjolnir-state-enroll.service`.
+That unit runs in the initrd before cryptsetup attaches the state mapping;
+the harness passes it a `mjolnir.enroll` SMBIOS credential on the first boot
+only, so later boots never rebind the TPM2 slot.
 The harness waits for the completion needle before it shuts the enroll VM down:
 the unlock needle runs at the same target and would otherwise let the harness
 kill `systemd-cryptenroll` mid-flight, leaving the empty-key slot from
@@ -90,7 +92,7 @@ harness, not for this gate:
 Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
 `UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
 `GRACE_SECONDS`, and the needle overrides `UNLOCK_NEEDLE`, `ENROLL_NEEDLE`,
-`ENROLL_START_NEEDLE`, `ENROLL_MARKER_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. With no fixtures in `FIXTURE_DIR` the two cases write
+`ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. With no fixtures in `FIXTURE_DIR` the two cases write
 SKIP logs and the run stays green; the assertions in the script and the static
 checks in `tests/test_units.py` still run on every PR.
 Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.

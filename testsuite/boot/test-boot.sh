@@ -265,7 +265,6 @@ SWTPM_SETUP="${SWTPM_SETUP:-swtpm_setup}"
 NEEDLE_UNLOCK="${UNLOCK_NEEDLE:-MjolnirState: unlocked}"
 NEEDLE_ENROLL="${ENROLL_NEEDLE:-MjolnirState: PCR policy enrolled}"
 NEEDLE_ENROLL_START="${ENROLL_START_NEEDLE:-MjolnirState: enrollment starting}"
-NEEDLE_ENROLL_MARKER="${ENROLL_MARKER_NEEDLE:-MjolnirState: enrollment marker absent}"
 NEEDLE_PCR="${PCR_NEEDLE:-MjolnirState: PCR policy miss}"
 NEEDLE_FAILED="${UNSEAL_FAIL_NEEDLE:-MjolnirState: PCR unseal failed}"
 BOOT_WAIT="${BOOT_WAIT:-180}"
@@ -359,7 +358,7 @@ install_case_uki() {
 }
 
 boot_case() {
-  local label="$1" log="$2" cd="$3" primary="$4" pid elapsed=0
+  local label="$1" log="$2" cd="$3" primary="$4" enroll="$5" pid elapsed=0
   SERIAL="$log"
   # The log lives in the user-owned WORK dir; root writes through this fd.
   # shellcheck disable=SC2024
@@ -372,6 +371,7 @@ boot_case() {
     -tpmdev emulator,id=tpm0,chardev=chrtpm \
     -device tpm-tis,tpmdev=tpm0 \
     -smbios type=11,value=io.systemd.credential:mjolnir.boot-report=1 \
+    -smbios "type=11,value=io.systemd.credential:mjolnir.enroll=$enroll" \
     -smbios "type=11,value=io.systemd.credential.binary:varlink-httpd.tls.trust=$CA_B64" \
     -smbios type=11,value=io.systemd.credential:firstboot.locale=C.UTF-8 \
     -smbios type=11,value=io.systemd.credential:firstboot.keymap=us \
@@ -462,16 +462,9 @@ secureboot_cases() {
     echo "==> Secure Boot case $label: enrolling state with the signed UKI"
     install_case_uki "$cd" "$UKI_SIGNED"
     start_swtpm "$cd"
-    # Wait for enrollment, not just the unlock needle: under systemd.volatile=yes
-    # both units are wanted by multi-user.target with no ordering between them,
-    # so the unlock needle can print while cryptenroll is still binding the TPM2
-    # slot. Killing the VM after that needle left the empty-key slot in place
-    # and the unknown UKI unlocked without any PCR miss to report.
-    boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"
-    # The pre-flight needles say which gate stopped enrollment: no marker
-    # needle means the unit never started (enablement or the state mount);
-    # a start needle without completion means cryptenroll itself failed.
-    assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL_MARKER" "$label-enroll"
+    # Wait for enrollment: the unit runs in the initrd, before cryptsetup
+    # takes the LUKS lock, and is gated by the credential passed below.
+    boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL" 1
     assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL_START" "$label-enroll"
     assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL" "$label-enroll"
     assert_needle "$cd/enroll.log" "$NEEDLE_UNLOCK" "$label-enroll"
@@ -480,14 +473,14 @@ secureboot_cases() {
       echo "==> Secure Boot case signed: booting the signed update again"
       install_case_uki "$cd" "$UKI_SIGNED"
       start_swtpm "$cd"
-      boot_case signed "$SIGNED_LOG" "$cd" "$NEEDLE_UNLOCK"
+      boot_case signed "$SIGNED_LOG" "$cd" "$NEEDLE_UNLOCK" 0
       assert_needle "$SIGNED_LOG" "$NEEDLE_UNLOCK" signed
       assert_no_needle "$SIGNED_LOG" "$NEEDLE_FAILED" signed
     else
       echo "==> Secure Boot case unknown: booting the unknown PCR-key UKI"
       install_case_uki "$cd" "$UKI_UNKNOWN"
       start_swtpm "$cd"
-      boot_case unknown "$UNKNOWN_LOG" "$cd" "$NEEDLE_FAILED"
+      boot_case unknown "$UNKNOWN_LOG" "$cd" "$NEEDLE_FAILED" 0
       assert_needle "$UNKNOWN_LOG" "$NEEDLE_PCR" unknown
       assert_needle "$UNKNOWN_LOG" "$NEEDLE_FAILED" unknown
       assert_no_needle "$UNKNOWN_LOG" "$NEEDLE_UNLOCK" unknown

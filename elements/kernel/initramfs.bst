@@ -73,6 +73,13 @@ config:
     # wires exist in the initramfs, not just in the booted rootfs.
     install -Dm644 /config/systemd/mjolnir-state-unseal-failed.service \
       /usr/lib/systemd/system/mjolnir-state-unseal-failed.service
+    # Enroll before cryptsetup attaches the state mapping. cryptenroll needs the
+    # LUKS header lock, which is held for as long as the mapping is live.
+    install -Dm644 /config/systemd/mjolnir-state-enroll.service \
+      /usr/lib/systemd/system/mjolnir-state-enroll.service
+    mkdir -p /usr/lib/systemd/system/cryptsetup.target.wants
+    ln -sf /usr/lib/systemd/system/mjolnir-state-enroll.service \
+      /usr/lib/systemd/system/cryptsetup.target.wants/mjolnir-state-enroll.service
     install -Dm644 /config/systemd/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf \
       /usr/lib/systemd/system/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf
     # FSDK installs shared libraries in the multiarch libdir but ships an empty

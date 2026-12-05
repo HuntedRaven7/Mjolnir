@@ -68,13 +68,11 @@ config:
       "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants"
     ln -sf /usr/lib/systemd/system/var-lib-mjolnir.mount \
       "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/var-lib-mjolnir.mount"
-    # Enrollment runs at multi-user.target, like the unlock needle. Preset
-    # symlinks appear after local-fs.target's initial transaction, so an
-    # enroll unit wanted by local-fs.target never started.
-    for u in mjolnir-state-enroll.service mjolnir-state-unlocked.service; do
-      ln -sf "/usr/lib/systemd/system/${u}" \
-        "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants/${u}"
-    done
+    # The unlock needle runs at multi-user.target; preset symlinks appear
+    # after local-fs.target's initial transaction, so stage its wants here.
+    # State enrollment now runs in the initrd before cryptsetup attaches.
+    ln -sf /usr/lib/systemd/system/mjolnir-state-unlocked.service \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants/mjolnir-state-unlocked.service"
     mkdir -p "${root}/usr/lib/systemd/system"
     cp /config/systemd/*.service /config/systemd/*.socket /config/systemd/*.timer \
       "${root}/usr/lib/systemd/system/" 2>/dev/null || true
