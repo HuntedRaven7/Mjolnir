@@ -129,6 +129,9 @@ def main() -> int:
             "initramfs enrollment unit")
     require(initramfs_bst, "cryptsetup.target.wants/mjolnir-state-enroll.service",
             "initramfs enrollment wants")
+    dracut = "files/config/dracut/50-mjolnir-tpm2.conf"
+    require(dracut, "cryptsetup.target.wants/mjolnir-state-enroll.service",
+            "dracut installs enrollment wants")
     enroll = "files/config/systemd/mjolnir-state-enroll.service"
     require(enroll, "Before=cryptsetup.target", "enrollment before cryptsetup")
     require(enroll, "ConditionPathExists=/run/credentials/@system/mjolnir.enroll",
