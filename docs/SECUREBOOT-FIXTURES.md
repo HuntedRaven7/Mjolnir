@@ -5,6 +5,14 @@ in [Gram](https://github.com/HuntedRaven7/Gram) (issue #19). They prove that a
 signed UKI update still unseals `MjolnirState`, while a UKI with an unknown PCR
 signing key fails the PCR 11 policy.
 
+Mjolnir's own image gate does **not** download these release assets. It
+generates fresh fixtures from the same signing artifacts as the image under
+test (`just fixtures`) and points `FIXTURE_DIR` at `fixtures-out/`. Dev and CI
+builds generate a new PCR signing key and measure a commit-specific kernel,
+initramfs and cmdline, so a fixture from another build can never prove this
+image's signed PCR 11 policy. The release exists only for the downstream
+consumer that provisions against a published image.
+
 ## Stable URLs
 
 Set `SECUREBOOT_FIXTURE_BASE_URL` in Gram to:

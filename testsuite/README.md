@@ -12,8 +12,9 @@ clusters and the mTLS Varlink API.
   `.github/workflows/multinode.yml` on `testing`.
 - `plugin-smoke.sh` — Console plugin smoke check, run by
   `.github/workflows/plugin-test.yml`.
-- `boot/test-boot.sh` — install + OVMF boot proof, run by the `image` job in
-  `.github/workflows/build.yml` on pull requests and pushes.
+- `boot/test-boot.sh` — install + OVMF boot proof and the two Secure Boot
+  swtpm cases, run by the `image` job in `.github/workflows/build.yml` on pull
+  requests and pushes.
 
 ## Boot verification
 
@@ -26,4 +27,72 @@ root as a distinct systemd-boot entry. See
 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 
 Run it locally with `sudo just boot-test` after `just build`; it needs root,
-KVM, QEMU, OVMF and `objcopy`.
+KVM, QEMU, OVMF and `objcopy`. The Secure Boot cases additionally need `swtpm`.
+
+## Secure Boot unlock cases
+
+`boot/test-boot.sh` appends two cases after the OVMF check above. First it
+applies the image's own `repart.d` definition to the installed disk on the host
+so `MjolnirState` already has its empty-key LUKS2 slot: repart runs only after
+switch-root, so the initramfs cryptsetup cannot see the partition on a disk
+that has never been booted. Each case then copies that provisioned disk and
+gets its own copy of the enrolled OVMF variable store and its own swtpm state
+directory, so a failed unseal in one case cannot leak into the other. The case
+VMs receive firstboot settings as SMBIOS systemd credentials (locale, keymap,
+timezone, hostname and a throwaway root password) so the interactive firstboot
+prompt cannot stall `local-fs.target`. Both cases first boot `uki-signed.efi` to
+establish the TPM2 enrollment, then reboot with the case's update:
+
+| Case | Update installed in the ESP | Required serial evidence |
+| --- | --- | --- |
+| signed | `uki-signed.efi` | `MjolnirState: unlocked`, no `MjolnirState: PCR unseal failed` |
+| unknown | `uki-unknown.efi` | `MjolnirState: PCR policy miss` and `MjolnirState: PCR unseal failed`, no unlock |
+
+Each case's first boot must also print `MjolnirState: enrollment starting` and
+then `MjolnirState: PCR policy enrolled` from `mjolnir-state-enroll.service`.
+That unit runs in the initrd before cryptsetup attaches the state mapping;
+the harness passes it a `mjolnir.enroll` SMBIOS credential on the first boot
+only, so later boots never rebind the TPM2 slot.
+The harness waits for the completion needle before it shuts the enroll VM down:
+the unlock needle runs at the same target and would otherwise let the harness
+kill `systemd-cryptenroll` mid-flight, leaving the empty-key slot from
+`systemd-repart` in place. An empty-key slot unlocks under any UKI, so the
+unknown case would never hit a PCR miss at all. The start needle is asserted
+first so a unit skipped by its conditions is distinguishable from a
+`cryptenroll` failure.
+
+The needles come from image units, not from journal text the guest happens to
+emit. `mjolnir-state-unlocked.service` runs at `multi-user.target` when the
+decrypted `MjolnirState` mapping exists; `local-fs.target` is reached before
+preset wants symlinks take effect under the volatile root. A drop-in for
+`systemd-cryptsetup@mjolnir-state.service`
+wires `OnFailure=` to `mjolnir-state-unseal-failed.service`; that unit and the
+drop-in are installed in both the rootfs and the initramfs because the PCR miss
+fails cryptsetup before switch-root. Both units use
+`StandardOutput=journal+console` / `StandardError=journal+console`; a bare
+`console` specifier is invalid in systemd and is silently dropped. The signed
+cmdline enables journald forwarding to `ttyS0`, so the needles reach the serial
+log both before and after switch-root.
+
+### Fixtures
+
+The three fixtures are generated from the same signing artifacts as the image
+under test by `just fixtures` (CI runs this before the boot test). Their PCR
+signature and measured kernel/initrd/cmdline therefore belong to this build.
+The harness reads them from `FIXTURE_DIR`, which defaults to `fixtures-out/` in
+the repository root. The published release assets are for the downstream Gram
+harness, not for this gate:
+
+| File | Meaning |
+| --- | --- |
+| `OVMF_VARS.enrolled.fd` | Variable store with PK/KEK/db holding the test key, Secure Boot enabled; copied fresh per case |
+| `uki-signed.efi` | Signed update that satisfies the existing PCR 11 policy |
+| `uki-unknown.efi` | Same boot, signed with an unknown PCR signing key |
+
+Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
+`UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
+`GRACE_SECONDS`, and the needle overrides `UNLOCK_NEEDLE`, `ENROLL_NEEDLE`,
+`ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. With no fixtures in `FIXTURE_DIR` the two cases write
+SKIP logs and the run stays green; the assertions in the script and the static
+checks in `tests/test_units.py` still run on every PR.
+Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.

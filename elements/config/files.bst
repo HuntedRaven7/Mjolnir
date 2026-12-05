@@ -43,6 +43,10 @@ config:
       "${root}/usr/lib/tmpfiles.d/mjolnir-volatile.conf"
     install -Dm644 /config/systemd/var-lib-mjolnir.mount \
       "${root}/usr/lib/systemd/system/var-lib-mjolnir.mount"
+    # The cryptsetup instance drop-in lives in a directory, so the *.service
+    # glob below does not copy it. The initramfs stages its own copy.
+    install -Dm644 /config/systemd/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf \
+      "${root}/usr/lib/systemd/system/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf"
     for m in var-lib-mjolnir var-lib-etcd etc-machine-id \
              etc-NetworkManager-system-connections \
              var-lib-containerd var-lib-kubelet var-log-journal var-lib-cni \
@@ -56,6 +60,19 @@ config:
     install -Dm644 /config/crictl.yaml "${root}/etc/crictl.yaml"
     install -Dm644 /config/presets/80-mjolnir.preset \
       "${root}/usr/lib/systemd/system-preset/80-mjolnir.preset"
+    # systemd.volatile=yes seeds /etc from /usr/share/factory/etc on every
+    # boot. Preset symlinks created once the manager starts are too late for
+    # local-fs.target's initial transaction, so stage the state wants here as
+    # well; otherwise var-lib-mjolnir.mount and the needle units never run.
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants" \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants"
+    ln -sf /usr/lib/systemd/system/var-lib-mjolnir.mount \
+      "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/var-lib-mjolnir.mount"
+    # The unlock needle runs at multi-user.target; preset symlinks appear
+    # after local-fs.target's initial transaction, so stage its wants here.
+    # State enrollment now runs in the initrd before cryptsetup attaches.
+    ln -sf /usr/lib/systemd/system/mjolnir-state-unlocked.service \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants/mjolnir-state-unlocked.service"
     mkdir -p "${root}/usr/lib/systemd/system"
     cp /config/systemd/*.service /config/systemd/*.socket /config/systemd/*.timer \
       "${root}/usr/lib/systemd/system/" 2>/dev/null || true
