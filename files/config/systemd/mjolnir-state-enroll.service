@@ -22,4 +22,4 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/run/systemd
+ReadWritePaths=/run/systemd /run/cryptsetup
