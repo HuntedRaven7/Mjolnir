@@ -347,8 +347,19 @@ install_case_uki() {
   done
   [ -n "$part" ] || fail "no ESP partition on $cd/disk.raw"
   sudo mount "$part" "$WORK/esp" || fail "cannot mount the case ESP"
-  sudo install -Dm644 "$uki" "$WORK/esp/EFI/Linux/$(basename "$UKI")" || \
-    fail "cannot install $uki on the case ESP"
+  echo "==> case ESP entries before installing $(basename "$uki")"
+  sudo find "$WORK/esp/EFI" -type f \( -name '*.efi' -o -name '*.conf' \) -print | sort
+  for entry in "$WORK/esp/loader/entries"/*.conf; do
+    [ -f "$entry" ] || continue
+    echo "--- $entry"
+    sudo cat "$entry"
+  done
+  # Overwrite every Linux UKI, not just the basename discovered from the
+  # production ESP: a loader entry can point at any of them.
+  for efi in "$WORK/esp/EFI/Linux"/*.efi; do
+    [ -f "$efi" ] || continue
+    sudo install -Dm644 "$uki" "$efi" || fail "cannot install $uki on the case ESP"
+  done
   sudo rm -f "$WORK/esp/EFI/Linux/$(basename "$DBG_EFI")" \
     "$WORK/esp/loader/entries/99-mjolnir-debug.conf"
   count=$(sudo find "$WORK/esp/EFI/Linux" -maxdepth 1 -name '*.efi' -type f | wc -l)

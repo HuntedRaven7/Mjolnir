@@ -75,6 +75,8 @@ def main() -> int:
         errors.append("enrollment credential must be absent, not '=0', on later boots")
     if "enroll_arg" not in boot:
         errors.append("enrollment credential is not optional in the boot harness")
+    if 'for efi in "$WORK/esp/EFI/Linux"/*.efi' not in boot:
+        errors.append("case UKI install must overwrite every Linux UKI, not one basename")
 
     keys = ROOT / "files" / "boot-keys"
     if any(keys.glob("*.key")):
