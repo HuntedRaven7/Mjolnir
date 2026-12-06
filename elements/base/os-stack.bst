@@ -16,6 +16,9 @@ depends:
 - freedesktop-sdk.bst:integration/ldconfig.bst
 
 - freedesktop-sdk.bst:components/systemd.bst
+# systemd's TPM2 units need tpm2-tss after switch-root, not just in the
+# initramfs where the cryptsetup token plugin pulls it in.
+- freedesktop-sdk.bst:components/tpm2-tss.bst
 - freedesktop-sdk.bst:components/dbus.bst
 - freedesktop-sdk.bst:components/dbus-broker.bst
 - freedesktop-sdk.bst:components/kmod.bst
