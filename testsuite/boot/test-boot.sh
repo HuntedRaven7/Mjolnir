@@ -337,7 +337,7 @@ assert_no_needle() {
 # Put one fixture UKI on the case disk's ESP. The debug entry is removed from
 # the copy so systemd-boot cannot choose it instead of the fixture.
 install_case_uki() {
-  local cd="$1" uki="$2" loop part p count
+  local cd="$1" uki="$2" loop part p efi first="" count
   loop=$(sudo losetup -f --show -P "$cd/disk.raw") || fail "cannot attach $cd/disk.raw"
   CASE_LOOPS+=("$loop")
   part=""
@@ -354,16 +354,21 @@ install_case_uki() {
     echo "--- $entry"
     sudo cat "$entry"
   done
-  # Overwrite every Linux UKI, not just the basename discovered from the
-  # production ESP: a loader entry can point at any of them.
-  for efi in "$WORK/esp/EFI/Linux"/*.efi; do
-    [ -f "$efi" ] || continue
+  # bootc installs its UKI under EFI/Linux/bootc/, so a top-level basename is
+  # not enough: systemd-boot follows the loader entry's exact efi= path.
+  # Overwrite every Linux UKI recursively, then leave one loader entry
+  # pointing at the overwritten binary.
+  while IFS= read -r efi; do
+    [ -n "$efi" ] || continue
     sudo install -Dm644 "$uki" "$efi" || fail "cannot install $uki on the case ESP"
-  done
-  sudo rm -f "$WORK/esp/EFI/Linux/$(basename "$DBG_EFI")" \
-    "$WORK/esp/loader/entries/99-mjolnir-debug.conf"
-  count=$(sudo find "$WORK/esp/EFI/Linux" -maxdepth 1 -name '*.efi' -type f | wc -l)
-  [ "$count" -eq 1 ] || fail "case ESP has $count UKIs; expected exactly one"
+    [ -n "$first" ] || first="${efi#"$WORK/esp"}"
+  done < <(sudo find "$WORK/esp/EFI/Linux" -type f -name '*.efi' | sort)
+  [ -n "$first" ] || fail "case ESP has no Linux UKI to replace"
+  sudo rm -f "$WORK/esp/loader/entries"/*.conf
+  printf 'title Mjolnir fixture\nefi %s\n' "$first" | \
+    sudo tee "$WORK/esp/loader/entries/99-mjolnir-fixture.conf" >/dev/null
+  count=$(sudo find "$WORK/esp/EFI/Linux" -type f -name '*.efi' | wc -l)
+  [ "$count" -ge 1 ] || fail "case ESP has no UKIs after installing $uki"
   sudo umount "$WORK/esp" || fail "cannot unmount the case ESP"
   sudo losetup -d "$loop" || fail "cannot detach $loop"
 }
