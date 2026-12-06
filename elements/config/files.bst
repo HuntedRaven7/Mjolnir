@@ -41,17 +41,27 @@ config:
       "${root}/usr/lib/systemd/logind.conf.d/50-ignore-lid.conf"
     install -Dm644 /config/tmpfiles.d/mjolnir-volatile.conf \
       "${root}/usr/lib/tmpfiles.d/mjolnir-volatile.conf"
-    install -Dm644 /config/systemd/var-lib-mjolnir.mount \
-      "${root}/usr/lib/systemd/system/var-lib-mjolnir.mount"
+    # systemd.volatile=yes reseeds /etc from /usr/share/factory/etc each boot.
+    # Preset symlinks are created after local-fs.target's initial transaction,
+    # so stage every state mount's wants link in factory /etc at build time.
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants"
     for m in var-lib-mjolnir var-lib-etcd etc-machine-id \
              etc-NetworkManager-system-connections \
              var-lib-containerd var-lib-kubelet var-log-journal var-lib-cni \
              etc-kubernetes; do
-      if [ "${m}" != "var-lib-mjolnir" ]; then
-        install -Dm644 "/config/systemd/${m}.mount" \
-          "${root}/usr/lib/systemd/system/${m}.mount"
-      fi
+      install -Dm644 "/config/systemd/${m}.mount" \
+        "${root}/usr/lib/systemd/system/${m}.mount"
+      ln -sf "/usr/lib/systemd/system/${m}.mount" \
+        "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/${m}.mount"
     done
+    # The bind sources live on MjolnirState, which is only mounted at
+    # local-fs.target. Create them in that window, before the bind mounts run.
+    install -Dm644 /config/systemd/mjolnir-bind-sources.service \
+      "${root}/usr/lib/systemd/system/mjolnir-bind-sources.service"
+    ln -sf /usr/lib/systemd/system/mjolnir-bind-sources.service \
+      "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/mjolnir-bind-sources.service"
+    install -Dm644 /config/tmpfiles.d/mjolnir-bind-sources.conf \
+      "${root}/usr/lib/tmpfiles.d/mjolnir-bind-sources.conf"
     install -Dm644 /config/containerd-config.toml "${root}/usr/share/mjolnir/containerd/config.toml"
     install -Dm644 /config/crictl.yaml "${root}/etc/crictl.yaml"
     install -Dm644 /config/presets/80-mjolnir.preset \

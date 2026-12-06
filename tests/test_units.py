@@ -25,6 +25,76 @@ FORBIDDEN = [
 PIN = re.compile(r"image:\s*\"?[^\s\"]*[/:][^\s\"]*\"")
 
 
+PERSISTENT_MOUNTS = [
+    "var-lib-mjolnir",
+    "var-lib-etcd",
+    "etc-machine-id",
+    "etc-NetworkManager-system-connections",
+    "var-lib-containerd",
+    "var-lib-kubelet",
+    "var-log-journal",
+    "var-lib-cni",
+    "etc-kubernetes",
+]
+
+BIND_SOURCES = ROOT / "files/config/tmpfiles.d/mjolnir-bind-sources.conf"
+EARLY_SERVICE = "mjolnir-bind-sources.service"
+
+
+def check_persistent_mounts() -> list[str]:
+    """Every state mount must be enabled at local-fs.target with its source."""
+    errors: list[str] = []
+    bst = (ROOT / "elements/config/files.bst").read_text()
+
+    loop = re.search(r"for m in (.+?); do", bst, re.DOTALL)
+    names = set(loop.group(1).split()) if loop else set()
+    if not loop or "/local-fs.target.wants/${m}.mount" not in bst:
+        errors.append("files.bst: no factory local-fs.target.wants staging")
+    for name in PERSISTENT_MOUNTS:
+        if name not in names:
+            errors.append(f"files.bst: {name}.mount missing from factory wants loop")
+
+    service = ROOT / "files/config/systemd" / EARLY_SERVICE
+    svc = service.read_text() if service.is_file() else ""
+    if not svc:
+        errors.append(f"{EARLY_SERVICE}: missing")
+    for line in (
+        "Requires=var-lib-mjolnir.mount",
+        "After=var-lib-mjolnir.mount",
+        "Before=local-fs.target",
+        "ExecStart=/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/mjolnir-bind-sources.conf",
+    ):
+        if line not in svc:
+            errors.append(f"{EARLY_SERVICE}: missing {line}")
+    if f"install -Dm644 /config/systemd/{EARLY_SERVICE}" not in bst:
+        errors.append(f"files.bst: {EARLY_SERVICE} is not installed")
+    if "mjolnir-bind-sources.conf" not in bst:
+        errors.append("files.bst: mjolnir-bind-sources.conf is not installed")
+
+    rules = BIND_SOURCES.read_text() if BIND_SOURCES.is_file() else ""
+    for name in PERSISTENT_MOUNTS:
+        unit = ROOT / "files/config/systemd" / f"{name}.mount"
+        text = unit.read_text() if unit.is_file() else ""
+        if not text:
+            errors.append(f"{name}.mount: missing")
+            continue
+        if not re.search(r"^WantedBy=local-fs\.target\s*$", text, re.MULTILINE):
+            errors.append(f"{name}.mount: missing WantedBy=local-fs.target")
+        what = re.search(r"^What=(\S+)$", text, re.MULTILINE)
+        if not what:
+            errors.append(f"{name}.mount: missing What=")
+        elif name == "var-lib-mjolnir":
+            if not what.group(1).startswith("/dev/disk/by-"):
+                errors.append(f"{name}.mount: source is not a discoverable device path")
+        elif not re.search(rf"^[df]\s+{re.escape(what.group(1))}\s", rules, re.MULTILINE):
+            errors.append(f"{name}.mount: no bind-source rule for {what.group(1)}")
+        if name != "var-lib-mjolnir":
+            for line in (f"Requires={EARLY_SERVICE}", f"After={EARLY_SERVICE}"):
+                if line not in text:
+                    errors.append(f"{name}.mount: missing {line}")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     for d in UNIT_DIRS:
@@ -69,6 +139,7 @@ def main() -> int:
     for key in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked"):
         if not re.search(rf"^{key}\s*=\s*ignore\s*$", logind_text, re.MULTILINE):
             errors.append(f"{logind.relative_to(ROOT)}: {key} is not set to ignore")
+    errors.extend(check_persistent_mounts())
     if errors:
         print("Static configuration checks FAILED:", file=__import__("sys").stderr)
         for e in errors:

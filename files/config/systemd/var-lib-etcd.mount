@@ -4,6 +4,8 @@ DefaultDependencies=no
 Conflicts=umount.target
 Requires=var-lib-mjolnir.mount
 After=var-lib-mjolnir.mount
+Requires=mjolnir-bind-sources.service
+After=mjolnir-bind-sources.service
 Before=local-fs.target umount.target
 
 [Mount]
