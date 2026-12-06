@@ -1,0 +1,22 @@
+[Unit]
+Description=Report MjolnirState unlock on the serial console
+DefaultDependencies=no
+# local-fs.target is reached before preset/factory wants symlinks take effect
+# under systemd.volatile=yes. multi-user.target is late enough, and the
+# decrypted mapping is the actual proof that the state key unsealed.
+After=systemd-cryptsetup@mjolnir\x2dstate.service
+ConditionPathExists=/dev/disk/by-label/MjolnirState
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# `console` alone is not a valid systemd output specifier: systemd rejects it
+# and silently falls back to the journal, which loses the needle on serial.
+# `journal+console` is valid and the signed cmdline enables journald console
+# forwarding, so the echo reaches ttyS0.
+ExecStart=/usr/bin/echo MjolnirState: unlocked
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
