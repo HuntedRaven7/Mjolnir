@@ -135,6 +135,8 @@ def main() -> int:
     enroll = "files/config/systemd/mjolnir-state-enroll.service"
     require(enroll, "Before=initrd-root-device.target cryptsetup.target",
             "enrollment before cryptsetup")
+    require(enroll, "systemd-pcrphase-initrd.service",
+            "enrollment after initrd PCR phase extensions")
     require(enroll, "systemd-cryptsetup@mjolnir\\x2dstate.service",
             "enrollment before the state cryptsetup instance")
     require(enroll, "dev-disk-by\\x2dpartlabel-MjolnirState.device",

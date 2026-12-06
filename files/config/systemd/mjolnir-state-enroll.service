@@ -3,7 +3,9 @@ Description=Enroll MjolnirState to the signed PCR 11 TPM2 policy
 DefaultDependencies=no
 # Run in the initrd, before cryptsetup attaches the empty-key mapping.
 # cryptenroll cannot edit the LUKS header while that mapping holds its lock.
-After=systemd-tmpfiles-setup.service systemd-repart.service dev-disk-by\x2dpartlabel-MjolnirState.device
+# The signed PCR 11 policy must be bound to the same PCR 11 value cryptsetup
+# will see, i.e. after all initrd phase extensions.
+After=systemd-tmpfiles-setup.service systemd-repart.service dev-disk-by\x2dpartlabel-MjolnirState.device systemd-pcrphase-initrd.service systemd-pcrosseparator.service systemd-pcrnvdone.service
 Requires=dev-disk-by\x2dpartlabel-MjolnirState.device
 Wants=systemd-tmpfiles-setup.service systemd-repart.service
 Before=initrd-root-device.target cryptsetup.target systemd-cryptsetup@mjolnir\x2dstate.service initrd-root-fs.target
