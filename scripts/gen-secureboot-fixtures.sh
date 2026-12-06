@@ -81,7 +81,8 @@ PYTHONPATH="$WORK/vf" python3 -m virt.firmware.vars \
   --add-kek "$OWNER" "$KEYS/VENDOR.crt" \
   --add-db "$OWNER" "$KEYS/VENDOR.crt" \
   --add-db "$OWNER" "$KEYS/DEBUG.crt" \
-  --secure-boot || fail "virt-fw-vars could not enroll the test keys"
+  --secure-boot \
+  --set-true SecureBoot || fail "virt-fw-vars could not enroll the test keys"
 
 # Assert the enrolled store instead of trusting the tool's exit status.
 VARS_DUMP="$WORK/vars.txt"
@@ -92,7 +93,11 @@ PYTHONPATH="$WORK/vf" python3 -m virt.firmware.vars \
   --input "$OUT/OVMF_VARS.enrolled.fd" --print >"$WORK/vars-compact.txt" \
   || fail "could not read back the enrolled varstore"
 grep -q 'SecureBootEnable.*bool: ON' "$WORK/vars-compact.txt" || \
-  fail "Secure Boot is not enabled in OVMF_VARS.enrolled.fd"
+  fail "Secure Boot enable flag is not set in OVMF_VARS.enrolled.fd"
+# --secure-boot only sets the OVMF enable flag; Linux reads the standard
+# SecureBoot variable, and the signed PCR policy is not exercised without it.
+grep -q 'SecureBoot *: byte: 0x01' "$WORK/vars-compact.txt" || \
+  fail "standard SecureBoot variable is not set in OVMF_VARS.enrolled.fd"
 cn() {
   openssl x509 -in "$1" -noout -subject -nameopt multiline |
     sed -n 's/^ *commonName *= *//p'
