@@ -75,8 +75,8 @@ build: bst-build export
 lint:
     {{podman}} run --rm --privileged "{{image_name}}:{{image_tag}}" bootc container lint
 
-# Content assertions (no shell/interpreter, no SUID, pinned manifests).
-test:
+# Static checks (no built image). Single source of truth shared with CI.
+test-static:
     python3 tests/test_units.py
     python3 tests/test_member_id.py
     python3 tests/test_diagnostics.py
@@ -84,11 +84,17 @@ test:
     python3 tests/test_bootc_patch.py
     python3 tests/test_attestation_verifier.py
     python3 tests/test_fleet_varlink.py
+    python3 tests/test_fleet_runner.py
     python3 tests/test_initramfs_policy.py
     python3 tests/test_initramfs_sanitizer.py
+    python3 tests/test_image_content_paths.py
+    python3 tests/test_static_list.py
     python3 tests/test_update_pins.py
     python3 tests/test_pins.py
     python3 tests/test_secureboot_fixtures.py
+
+# Content assertions on the built image (no shell/interpreter, no SUID, pinned manifests).
+test: test-static
     python3 tests/test_image_contents.py "{{image_name}}:{{image_tag}}"
     python3 tests/test_boot_assets.py "{{image_name}}:{{image_tag}}"
 

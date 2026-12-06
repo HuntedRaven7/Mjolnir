@@ -7,11 +7,15 @@ a new exception has to be argued in a pull request.
 """
 from __future__ import annotations
 
+import bz2
+import gzip
 import json
+import lzma
 import re
 import struct
 import subprocess
 import sys
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -50,6 +54,14 @@ INTERPRETER_BASENAME = re.compile(
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 CPIO_MAGIC = (b"070701", b"070702")
+# Initramfs compression is discovered by frame magic, not by file path: a
+# relocated or renamed image must still be walked by the interpreter gate.
+COMPRESSED_MAGICS = (
+    ZSTD_MAGIC,
+    b"\x1f\x8b",  # gzip
+    b"\xfd7zXZ\x00",  # xz
+    b"BZh",  # bzip2
+)
 CPIO_HEADER = 110
 CPIO_TRAILER = "TRAILER!!!"
 
@@ -164,8 +176,6 @@ def needed_libs(blob: bytes) -> list[str]:
 def check_content(files: Iterable[tuple[str, bytes]], allow: Allowlist) -> list[str]:
     errors: list[str] = []
     for path, blob in files:
-        if path.startswith(("usr/share/licenses/", "usr/share/doc/")):
-            continue
         if blob.startswith(b"#!"):
             if not allow.has("content_shebang", path):
                 interpreter = blob.split(b"\n", 1)[0].decode("utf-8", "replace")
@@ -234,15 +244,57 @@ def _parse_cpio(blob: bytes, start: int) -> tuple[int, list[InitramfsMember]]:
         members.append(InitramfsMember(path=path, mode=mode, payload=payload))
 
 
+def _frame_at(blob: bytes, pos: int) -> tuple[bytes, bytes] | None:
+    """Return (magic, decompressed payload) when a supported frame starts at pos."""
+    import compression.zstd  # Python 3.14 stdlib; available on the CI runner.
+
+    errors = (compression.zstd.ZstdError, OSError, EOFError, lzma.LZMAError, zlib.error)
+    for magic in COMPRESSED_MAGICS:
+        if not blob[pos:].startswith(magic):
+            continue
+        try:
+            if magic == ZSTD_MAGIC:
+                raw = compression.zstd.decompress(blob[pos:])
+            elif magic == b"\x1f\x8b":
+                raw = gzip.decompress(blob[pos:])
+            elif magic == b"\xfd7zXZ\x00":
+                raw = lzma.decompress(blob[pos:])
+            else:
+                raw = bz2.decompress(blob[pos:])
+        except errors:
+            return None
+        return magic, raw
+    return None
+
+
+def looks_like_initramfs(blob: bytes) -> bool:
+    """True when blob is a cpio initramfs, compressed or not, at any path.
+
+    Dracut may prepend an uncompressed microcode cpio and pad it before the
+    compressed archive, so discovery looks for a frame magic anywhere in the
+    blob instead of matching one hard-coded path. A compressed blob is only a
+    candidate when the decompressed stream starts with a cpio header, which
+    keeps ordinary compressed kernel modules out of the initramfs gate.
+    """
+    if blob[:6] in CPIO_MAGIC:
+        return True
+    for magic in COMPRESSED_MAGICS:
+        pos = blob.find(magic)
+        while pos >= 0:
+            frame = _frame_at(blob, pos)
+            if frame is not None and frame[1][:6] in CPIO_MAGIC:
+                return True
+            pos = blob.find(magic, pos + 1)
+    return False
+
+
 def iter_initramfs_members(blob: bytes) -> list[InitramfsMember]:
     """Walk a dracut initramfs.
 
     Dracut prepends optional uncompressed cpio archives (early microcode) before
-    a zstd-compressed newc/crc cpio archive. Every member is exposed so the gate
-    can inspect paths inside the archive, not just the top-level image tar.
+    a compressed newc/crc cpio archive. Every member is exposed so the gate can
+    inspect paths inside the archive, not just the top-level image tar.
     """
-    import compression.zstd  # Python 3.14 stdlib; available on the CI runner.
-
     members: list[InitramfsMember] = []
     pos = 0
     while pos < len(blob):
@@ -255,18 +307,30 @@ def iter_initramfs_members(blob: bytes) -> list[InitramfsMember]:
             pos, entries = _parse_cpio(blob, pos)
             members.extend(entries)
             pos = _align4(pos)
-        elif blob[pos:pos + 4] == ZSTD_MAGIC:
-            raw = compression.zstd.ZstdDecompressor().decompress(blob[pos:])
-            inner = 0
-            while inner < len(raw) and raw[inner:inner + 6] in CPIO_MAGIC:
-                inner, entries = _parse_cpio(raw, inner)
-                members.extend(entries)
-                inner = _align4(inner)
-            break
-        else:
+            continue
+        frame = _frame_at(blob, pos)
+        if frame is None:
+            # Non-zero padding before the compressed frame is legal; jump to it
+            # the same way looks_like_initramfs does.
+            for magic in COMPRESSED_MAGICS:
+                found = blob.find(magic, pos)
+                if found >= 0:
+                    pos = found
+                    frame = _frame_at(blob, pos)
+                    break
+        if frame is None:
             raise ValueError(
                 f"unexpected initramfs data at offset {pos}: {blob[pos:pos + 6]!r}"
             )
+        raw = frame[1]
+        if raw[:6] not in CPIO_MAGIC:
+            raise ValueError(f"compressed frame at offset {pos} is not a cpio archive")
+        inner = 0
+        while inner < len(raw) and raw[inner:inner + 6] in CPIO_MAGIC:
+            inner, entries = _parse_cpio(raw, inner)
+            members.extend(entries)
+            inner = _align4(inner)
+        break
     return members
 
 
