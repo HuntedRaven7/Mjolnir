@@ -7,3 +7,6 @@ ConditionPathExists=/usr/bin/nmcli
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/mjolnir-helper wifi
+
+[Install]
+WantedBy=multi-user.target

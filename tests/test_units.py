@@ -63,6 +63,15 @@ def main() -> int:
     if "/run/credentials/@system/mjolnir.boot-report" not in report_text:
         errors.append("mjolnir-boot-report.service: missing dotted boot-report credential gate")
 
+    # mjolnir-wifi.service is enabled by 80-mjolnir.preset. A unit with no
+    # [Install] section is "static": systemctl preset cannot enable it, so the
+    # WiFi credential provisioning never runs. Guard the enablement contract.
+    wifi = ROOT / "files/config/systemd/mjolnir-wifi.service"
+    wifi_text = wifi.read_text() if wifi.is_file() else ""
+    if not re.search(r"^\[Install\]\s*$", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: missing [Install] section (preset cannot enable it)")
+    elif not re.search(r"^WantedBy=\S+", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: [Install] has no WantedBy= target")
     # Lid switches must never suspend an unattended node.
     logind = ROOT / "files/config/logind/50-ignore-lid.conf"
     logind_text = logind.read_text() if logind.is_file() else ""
