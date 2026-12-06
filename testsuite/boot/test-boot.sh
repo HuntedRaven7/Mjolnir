@@ -314,8 +314,8 @@ provision_state_partition() {
 log_diagnostics() {
   tr '\r' '\n' < "$1" 2>/dev/null | \
     awk '/MjolnirState: enrollment starting/{found=1; next} found' | \
-    grep -aE 'cryptenroll|cryptsetup|enroll\.service|MjolnirState:|busy|lock|Failed|TPM|parms|Cfb|CFB' | \
-    head -20 | tr '\n' ' ' | cut -c1-2000
+    grep -aE 'cryptenroll|cryptsetup|enroll\.service|MjolnirState:|TPM|token|policy|unseal|Failed|busy|lock' | \
+    head -25 | tr '\n' ' ' | cut -c1-2000
 }
 
 assert_needle() {
