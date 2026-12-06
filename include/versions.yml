@@ -24,9 +24,9 @@ variables:
   crictl-amd64-sha256: "67c983ee8a6bbce73d39a186e633c5fe4f8a70e62171ac3bd92a9c1b2c601670"
   crictl-arm64-sha256: "c9dfdf9ebc353a0027c88622206a5e90ee6f0e78cfabf1a9ef4dc575298fd555"
 
-  containerd-version: "2.4.2"
-  containerd-amd64-sha256: "35880c1dd4627e8ce56526bfabb39c144e83458ffdb197ce6f05d17d94d7d91e"
-  containerd-arm64-sha256: "fdfab81a86192ddb8165d72f116ec985485c9e12505e323c4f4579c48020f276"
+  containerd-version: "2.4.3"
+  containerd-amd64-sha256: "6dd3ba14eaf09019fc38e75a37943f1465d042044587919e3423214775c46f3c"
+  containerd-arm64-sha256: "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
 
   runc-version: "1.6.0"
   runc-amd64-sha256: "84da88622bbfa6dcccf52262ef52e81847ff5831190be71fdc7db1358bd199a4"
