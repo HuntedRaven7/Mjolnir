@@ -1,0 +1,3 @@
+# Diagnostic override: FSDK's 60-journal-console.toml caps console output at
+# info, which hides the TPM2 token policy details during the boot test.
+kargs = ["systemd.journald.max_level_console=debug"]

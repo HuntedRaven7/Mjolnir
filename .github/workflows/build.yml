@@ -50,7 +50,10 @@ jobs:
   image:
     needs: validate
     runs-on: ubuntu-26.04
-    timeout-minutes: 240
+    # A cold BuildStream cache restore can take close to an hour; the image
+    # rebuild itself then needs several hours. Keep the gate from being
+    # cancelled before it can produce a verdict.
+    timeout-minutes: 480
     # Keep every Podman invocation in the same (root) store. `just` forwards
     # PODMAN to export, lint and the Python content checks; the push step below
     # uses the same store. Otherwise export writes to the rootless store and
@@ -152,14 +155,61 @@ jobs:
           max-layers: "128"
           source-date-epoch: auto
 
+      # Generate the unlock fixtures from this build's own signing artifacts.
+      # The PCR signing key and the measured kernel/initrd/cmdline are
+      # build-specific, so release assets from another build cannot prove
+      # that this image's signed PCR 11 policy unseals MjolnirState.
+      - name: Generate Secure Boot fixtures
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-cryptography ovmf binutils unzip
+          # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
+          # owned by root, which breaks the unprivileged `just bst` below.
+          RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNTIME_DIR/crun" 2>/dev/null || true
+          just fixtures
+
+      - name: Provision Secure Boot fixtures
+        env:
+          FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
+        run: |
+          set -euo pipefail
+          for fixture in OVMF_VARS.enrolled.fd uki-signed.efi uki-unknown.efi; do
+            test -s "$FIXTURE_DIR/$fixture"
+          done
+          (cd "$FIXTURE_DIR" && sha256sum -c SHA256SUMS)
+
+      - name: Upload Secure Boot fixtures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mjolnir-secureboot-fixtures
+          path: fixtures-out/
+          retention-days: 90
+
       # The install checks that bootc accepts the signed digest, and the OVMF
       # boot checks that the shell-free initramfs actually mounts the composefs
       # root and reaches user space. A static content check cannot prove that.
       - name: Install and boot test (OVMF)
+        env:
+          FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 ovmf binutils
+          sudo apt-get install -y -qq qemu-system-x86 ovmf binutils swtpm swtpm-tools systemd-repart
           just boot-test
+
+      - name: Upload Secure Boot serial logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mjolnir-secureboot-serial-logs
+          path: |
+            ${{ runner.temp }}/mjolnir-boot-test/secureboot-signed.log
+            ${{ runner.temp }}/mjolnir-boot-test/secureboot-unknown.log
+            ${{ runner.temp }}/mjolnir-boot-test/secureboot-*/enroll.log
+            ${{ runner.temp }}/mjolnir-boot-test/secureboot-*/tpm/swtpm.log
+          if-no-files-found: warn
+          retention-days: 90
 
       - name: Export image for scanning
         run: sudo podman save --format docker-archive -o /tmp/scan-image.tar localhost/mjolnir:latest
@@ -274,27 +324,6 @@ jobs:
           fi
           just cache-push
 
-      # The unlock fixtures used by Gram's OVMF + swtpm harness. They come
-      # from the same signing-only artifacts as this image, so uki-signed.efi
-      # carries the PCR policy that unseals the state of the image built here.
-      # Generate on every PR so the image gate exercises this code; only the
-      # publication job below is restricted to testing and manual dispatch.
-      - name: Generate Secure Boot fixtures
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y -qq python3-cryptography ovmf binutils unzip
-          # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
-          # owned by root, which breaks the unprivileged `just bst` below.
-          RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-          sudo chown -R "$(id -u):$(id -g)" "$RUNTIME_DIR/crun" 2>/dev/null || true
-          just fixtures
-
-      - name: Upload Secure Boot fixtures
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mjolnir-secureboot-fixtures
-          path: fixtures-out/
-          retention-days: 90
 
   # Publishes the three public fixtures to a stable release tag so Gram's
   # curl-based provisioning needs no URL changes. Kept separate from `image`
