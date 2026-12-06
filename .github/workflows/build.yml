@@ -12,7 +12,9 @@ permissions: {}
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancelling an in-progress run leaves its checks with no verdict; hard rule
+  # 11 does not treat that as a green gate. Queue instead so each run finishes.
+  cancel-in-progress: false
 
 jobs:
   validate:
@@ -251,7 +253,9 @@ jobs:
       # the next run should not repeat. The graph-keyed tag is written only for
       # a complete build, so a partial cache never claims to be complete.
       - name: Save BuildStream cache
-        if: always()
+        # A PR run must not replace the shared tag that later runs restore.
+        # push/merge_group/dispatch all build testing code and stay trusted.
+        if: always() && github.event_name != 'pull_request'
         continue-on-error: true
         env:
           BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache
