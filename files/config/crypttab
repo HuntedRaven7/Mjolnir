@@ -2,4 +2,4 @@
 # re-enrolled to a signed PCR 11 policy plus raw PCR 7 by
 # mjolnir-state-enroll.service. The empty slot is wiped on enrollment.
 # by-partlabel is a discoverable path; no device node is hardcoded.
-mjolnir-state /dev/disk/by-partlabel/MjolnirState - tpm2-device=/dev/tpm0,try-empty-password,headless,x-initrd.attach
+mjolnir-state /dev/disk/by-partlabel/MjolnirState - tpm2-device=/dev/tpmrm0,try-empty-password,headless,x-initrd.attach

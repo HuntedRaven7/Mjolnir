@@ -70,7 +70,7 @@ def check() -> list[str]:
     crypttab = text("files/config/crypttab")
     if not re.search(
         r"^mjolnir-state\s+/dev/disk/by-partlabel/MjolnirState\s+-\s+"
-        r"[^#]*tpm2-device=/dev/tpm0[^#]*x-initrd\.attach\s*$",
+        r"[^#]*tpm2-device=/dev/tpmrm0[^#]*x-initrd\.attach\s*$",
         crypttab, re.MULTILINE,
     ):
         errors.append("crypttab: missing discoverable TPM2 early-boot mapping")
@@ -154,7 +154,7 @@ def check() -> list[str]:
 
     enroll = text("files/config/systemd/mjolnir-state-enroll.service")
     for fragment in (
-        "--wipe-slot=empty", "--tpm2-device=/dev/tpm0", "--tpm2-pcrs=7",
+        "--wipe-slot=empty", "--tpm2-device=/dev/tpmrm0", "--tpm2-pcrs=7",
         "--tpm2-public-key-pcrs=11",
         "Before=initrd-root-device.target cryptsetup.target",
     ):
