@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Full install + OVMF boot proof for the signed composefs UKI.
+# Full install + OVMF boot proof for the signed composefs UKI, plus two
+# Secure Boot + swtpm cases that consume the published UKI/variable-store
+# fixtures.
 #
 # Runs on the CI runner (root required). There is no shell in the image: the
 # image is installed with `bootc install to-disk`, the installed UKI is checked
 # against the composefs digest of the image under test, and the disk is booted
 # through OVMF/systemd-boot. Readiness is proven by the image's own Varlink
-# socket, not by injecting a shell or a login into the target.
+# socket, not by injecting a shell or a login into the target. The extra cases
+# read serial needles emitted by image units; fixtures are described in
+# testsuite/README.md.
 set -euo pipefail
 
 IMAGE="${1:-localhost/mjolnir:latest}"
@@ -30,7 +34,19 @@ sudo -n true || fail "passwordless sudo is required for the privileged install a
 
 rm -rf "$WORK"
 mkdir -p "$WORK/rootfs" "$WORK/esp"
-trap 'set +e; sudo umount "$WORK/esp" 2>/dev/null; [ -n "${LOOP:-}" ] && sudo losetup -d "$LOOP" 2>/dev/null; kill "${QEMU_PID:-}" 2>/dev/null; sudo podman rm -f mjolnir-boot-src 2>/dev/null' EXIT
+cleanup_boot() {
+  set +e
+  local l p f
+  sudo umount "$WORK/esp" 2>/dev/null
+  [ -n "${LOOP:-}" ] && sudo losetup -d "$LOOP" 2>/dev/null
+  for l in "${CASE_LOOPS[@]:-}"; do [ -n "$l" ] && sudo losetup -d "$l" 2>/dev/null; done
+  for p in "${CASE_QEMU_PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+  for f in "$WORK"/secureboot-*/tpm/swtpm.pid; do
+    [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null
+  done
+  sudo podman rm -f mjolnir-boot-src 2>/dev/null
+}
+trap cleanup_boot EXIT
 
 echo "==> computing the expected composefs digest from the image under test"
 # bootc install hashes the OCI layers in container storage, not a flattened tar
@@ -155,6 +171,12 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
   -keyout "$WORK/ca.key" -out "$WORK/ca.crt" -subj /CN=MjolnirBootTest >/dev/null 2>&1 \
   || fail "could not generate the test client CA"
 CA_B64=$(base64 -w0 "$WORK/ca.crt") || fail "could not encode the test client CA"
+# Firstboot must not wait for a human on the console: an unpopulated volatile
+# /etc otherwise leaves systemd-firstboot.service prompting for a timezone and
+# blocks the local-fs units (including the state mount and unlock needle).
+# These are test-only credentials passed through SMBIOS, never image content.
+ROOTPW_B64=$(printf %s 'mjolnir-boot-test' | base64 -w0) || \
+  fail "could not encode the firstboot test password"
 
 timeout 300 sudo qemu-system-x86_64 \
   -m 2048 -smp 2 -enable-kvm -nographic \
@@ -222,3 +244,273 @@ fi
 pass "booted with OVMF: signed UKI cmdline, live user space, no failed units"
 
 echo "Serial console log: $SERIAL"
+
+# ---------------------------------------------------------------------------
+# Secure Boot + swtpm cases.
+#
+# The fixtures are release assets of the image repository. Each case gets its
+# own copy of the installed disk, the enrolled variable store and the swtpm
+# state directory. Missing fixtures produce SKIP logs and a green run: the
+# existing checks above stay intact, and no assertion is weakened. Set
+# FIXTURE_DIR (or the three per-file overrides) to run the cases.
+# ---------------------------------------------------------------------------
+FIXTURE_DIR="${FIXTURE_DIR:-${SECUREBOOT_FIXTURE_DIR:-${RUNNER_TEMP:-/tmp}/mjolnir-secureboot-fixtures}}"
+VARS_ENROLLED="${OVMF_VARS_ENROLLED:-$FIXTURE_DIR/OVMF_VARS.enrolled.fd}"
+UKI_SIGNED="${UKI_SIGNED:-$FIXTURE_DIR/uki-signed.efi}"
+UKI_UNKNOWN="${UKI_UNKNOWN:-$FIXTURE_DIR/uki-unknown.efi}"
+SIGNED_LOG="${SIGNED_LOG:-$WORK/secureboot-signed.log}"
+UNKNOWN_LOG="${UNKNOWN_LOG:-$WORK/secureboot-unknown.log}"
+SWTPM="${SWTPM:-swtpm}"
+SWTPM_SETUP="${SWTPM_SETUP:-swtpm_setup}"
+NEEDLE_UNLOCK="${UNLOCK_NEEDLE:-MjolnirState: unlocked}"
+NEEDLE_ENROLL="${ENROLL_NEEDLE:-MjolnirState: PCR policy enrolled}"
+NEEDLE_ENROLL_START="${ENROLL_START_NEEDLE:-MjolnirState: enrollment starting}"
+NEEDLE_PCR="${PCR_NEEDLE:-MjolnirState: PCR policy miss}"
+NEEDLE_FAILED="${UNSEAL_FAIL_NEEDLE:-MjolnirState: PCR unseal failed}"
+BOOT_WAIT="${BOOT_WAIT:-180}"
+GRACE="${GRACE_SECONDS:-10}"
+CASE_LOOPS=()
+CASE_QEMU_PIDS=()
+
+# bootc --run-repart leaves MjolnirState for systemd-repart on first boot, and
+# repart only runs after switch-root. The initramfs cryptsetup has already
+# timed out by then, so a first boot never mounts state and the unlock needle
+# cannot fire. Apply the image's own repart.d definition to the installed disk
+# on the host instead: this creates the empty-key LUKS2 partition that each
+# case then enrolls with the signed fixture on its first boot.
+provision_state_partition() {
+  local defs="$WORK/repart-state" loop part found=0
+  echo "==> provisioning MjolnirState from the image's repart.d definition"
+  mkdir -p "$defs"
+  sudo podman cp "mjolnir-boot-src:/usr/lib/repart.d/20-mjolnir-state.conf" \
+    "$defs/" || fail "cannot copy the image's MjolnirState definition"
+  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
+    fail "cannot attach the installed disk for provisioning"
+  CASE_LOOPS+=("$loop")
+  # On a loop-backed disk repart defaults to dry-run; require it to apply.
+  # No --key-file: systemd-repart then uses the empty key (documented behavior
+  # of Encrypt=key-file), exactly as it does on the image's first boot. The
+  # cases below prove the guest can actually unlock it with try-empty-password.
+  sudo systemd-repart --definitions="$defs" --dry-run=no --discard=no \
+    "$loop" || fail "systemd-repart could not provision MjolnirState"
+  # The partition table changed underneath the loop device: reattach so the
+  # new partition node exists before the check below.
+  sudo losetup -d "$loop" || true
+  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
+    fail "cannot reattach the provisioned disk"
+  CASE_LOOPS+=("$loop")
+  for part in "${loop}"p*; do
+    [ -b "$part" ] || continue
+    [ "$(sudo blkid -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
+    found=1
+    [ "$(sudo blkid -p -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ] || \
+      fail "MjolnirState is not a LUKS2 partition"
+  done
+  [ "$found" -eq 1 ] || fail "systemd-repart did not create MjolnirState"
+  pass "MjolnirState provisioned from the image's repart.d definition"
+}
+
+# Surface guest-side errors in the CI annotation, not just the job log tail.
+log_diagnostics() {
+  tr '\r' '\n' < "$1" 2>/dev/null | \
+    awk '/MjolnirState: enrollment starting/{found=1; next} found' | \
+    grep -aE 'cryptenroll|cryptsetup|enroll\.service|MjolnirState:|TPM|token|policy|unseal|Failed|busy|lock' | \
+    head -25 | tr '\n' ' ' | cut -c1-2000
+}
+
+assert_needle() {
+  local log="$1" needle="$2" label="$3"
+  if ! grep -aqF "$needle" "$log"; then
+    fail "$label: missing serial needle '$needle' in $log; guest: $(log_diagnostics "$log")"
+  fi
+  pass "$label: serial needle '$needle'"
+}
+
+assert_no_needle() {
+  local log="$1" needle="$2" label="$3"
+  if grep -aqF "$needle" "$log"; then
+    fail "$label: unexpected serial needle '$needle' in $log"
+  fi
+  pass "$label: no '$needle'"
+}
+
+# Put one fixture UKI on the case disk's ESP. The debug entry is removed from
+# the copy so systemd-boot cannot choose it instead of the fixture.
+install_case_uki() {
+  local cd="$1" uki="$2" loop part p efi first="" count
+  loop=$(sudo losetup -f --show -P "$cd/disk.raw") || fail "cannot attach $cd/disk.raw"
+  CASE_LOOPS+=("$loop")
+  part=""
+  for p in "${loop}"p*; do
+    [ -b "$p" ] || continue
+    [ "$(sudo blkid -o value -s TYPE "$p" 2>/dev/null || true)" = "vfat" ] && part="$p"
+  done
+  [ -n "$part" ] || fail "no ESP partition on $cd/disk.raw"
+  sudo mount "$part" "$WORK/esp" || fail "cannot mount the case ESP"
+  echo "==> case ESP entries before installing $(basename "$uki")"
+  sudo find "$WORK/esp/EFI" -type f \( -name '*.efi' -o -name '*.conf' \) -print | sort
+  for entry in "$WORK/esp/loader/entries"/*.conf; do
+    [ -f "$entry" ] || continue
+    echo "--- $entry"
+    sudo cat "$entry"
+  done
+  # bootc installs its UKI under EFI/Linux/bootc/, so a top-level basename is
+  # not enough: systemd-boot follows the loader entry's exact efi= path.
+  # Overwrite every Linux UKI recursively, then leave one loader entry
+  # pointing at the overwritten binary.
+  while IFS= read -r efi; do
+    [ -n "$efi" ] || continue
+    sudo install -Dm644 "$uki" "$efi" || fail "cannot install $uki on the case ESP"
+    [ -n "$first" ] || first="${efi#"$WORK/esp"}"
+  done < <(sudo find "$WORK/esp/EFI/Linux" -type f -name '*.efi' | sort)
+  [ -n "$first" ] || fail "case ESP has no Linux UKI to replace"
+  sudo rm -f "$WORK/esp/loader/entries"/*.conf
+  printf 'title Mjolnir fixture\nefi %s\n' "$first" | \
+    sudo tee "$WORK/esp/loader/entries/99-mjolnir-fixture.conf" >/dev/null
+  count=$(sudo find "$WORK/esp/EFI/Linux" -type f -name '*.efi' | wc -l)
+  [ "$count" -ge 1 ] || fail "case ESP has no UKIs after installing $uki"
+  sudo umount "$WORK/esp" || fail "cannot unmount the case ESP"
+  sudo losetup -d "$loop" || fail "cannot detach $loop"
+}
+
+boot_case() {
+  local label="$1" log="$2" cd="$3" primary="$4" enroll="$5" pid elapsed=0
+  # The unit is gated by ConditionPathExists on this credential. Passing
+  # "=0" still creates the file and re-runs enrollment on later boots,
+  # where the empty slot has already been wiped. Presence is the gate.
+  local -a enroll_arg=()
+  if [ "$enroll" -eq 1 ]; then
+    enroll_arg=(-smbios type=11,value=io.systemd.credential:mjolnir.enroll=1)
+  fi
+  SERIAL="$log"
+  # The log lives in the user-owned WORK dir; root writes through this fd.
+  # shellcheck disable=SC2024
+  sudo qemu-system-x86_64 \
+    -m 2048 -smp 2 -enable-kvm -nographic \
+    -drive if=pflash,format=raw,unit=0,file="$WORK/code.fd",readonly=on \
+    -drive if=pflash,format=raw,unit=1,file="$cd/vars.fd" \
+    -drive file="$cd/disk.raw",format=raw,media=disk \
+    -chardev "socket,id=chrtpm,path=$cd/tpm/swtpm.sock" \
+    -tpmdev emulator,id=tpm0,chardev=chrtpm \
+    -device tpm-tis,tpmdev=tpm0 \
+    -smbios type=11,value=io.systemd.credential:mjolnir.boot-report=1 \
+    "${enroll_arg[@]}" \
+    -smbios "type=11,value=io.systemd.credential.binary:varlink-httpd.tls.trust=$CA_B64" \
+    -smbios type=11,value=io.systemd.credential:firstboot.locale=C.UTF-8 \
+    -smbios type=11,value=io.systemd.credential:firstboot.keymap=us \
+    -smbios type=11,value=io.systemd.credential:firstboot.timezone=UTC \
+    -smbios type=11,value=io.systemd.credential:firstboot.hostname=mjolnir \
+    -smbios "type=11,value=io.systemd.credential.binary:passwd.plaintext-password.root=$ROOTPW_B64" \
+    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+    >"$log" 2>&1 &
+  pid=$!
+  CASE_QEMU_PIDS+=("$pid")
+  while [ "$elapsed" -lt "$BOOT_WAIT" ]; do
+    if grep -aqF "$primary" "$log" 2>/dev/null; then break; fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 2
+    elapsed=$((elapsed + 2))
+  done
+  # Give late units time to emit a needle before asserting its absence.
+  sleep "$GRACE"
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  [ -s "$log" ] || fail "$label: VM produced no serial output"
+  pass "$label: serial log captured at $log"
+}
+
+# QEMU sends CMD_SHUTDOWN to swtpm when it exits, so the daemon terminates and
+# unlinks its control socket. Every boot therefore needs a fresh daemon on the
+# same tpmstate dir: the dir keeps enrollment state while the new process
+# resets volatile PCRs, which is what a real reboot does.
+start_swtpm() {
+  local cd="$1" tpm label old
+  tpm="$cd/tpm"
+  label=${cd##*/}
+  if [ -f "$tpm/swtpm.pid" ]; then
+    old=$(cat "$tpm/swtpm.pid")
+    # The pid file can outlive the daemon QEMU shut down. Never signal a pid
+    # that the kernel may have recycled for an unrelated process.
+    if kill -0 "$old" 2>/dev/null &&
+       tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q swtpm; then
+      kill "$old" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
+  "$SWTPM" socket --tpmstate "dir=$tpm" \
+    --ctrl "type=unixio,path=$tpm/swtpm.sock" \
+    --pid "file=$tpm/swtpm.pid" --tpm2 --daemon \
+    --log "file=$tpm/swtpm.log" || fail "swtpm did not start for $label"
+  for _ in $(seq 1 50); do
+    [ -S "$tpm/swtpm.sock" ] && break
+    sleep 0.1
+  done
+  [ -S "$tpm/swtpm.sock" ] || fail "swtpm socket did not appear for $label"
+}
+
+secureboot_cases() {
+  local missing=0 f label cd tpm
+  for f in "$VARS_ENROLLED" "$UKI_SIGNED" "$UKI_UNKNOWN"; do
+    if [ ! -s "$f" ]; then
+      echo "    missing fixture: $f"
+      missing=1
+    fi
+  done
+  if [ "$missing" -ne 0 ]; then
+    mkdir -p "$WORK"
+    for f in "$SIGNED_LOG" "$UNKNOWN_LOG"; do
+      printf 'SKIP: Secure Boot swtpm cases did not run.\nFixture directory: %s\nThe three fixtures are release assets of the image repository; see testsuite/README.md.\n' \
+        "$FIXTURE_DIR" >"$f"
+    done
+    echo "SKIP: Secure Boot swtpm cases (fixtures not present in $FIXTURE_DIR)"
+    return 0
+  fi
+  need "$SWTPM"
+  need "$SWTPM_SETUP"
+  provision_state_partition
+
+  for label in signed unknown; do
+    cd="$WORK/secureboot-$label"
+    tpm="$cd/tpm"
+    rm -rf "$cd"
+    mkdir -p "$tpm"
+    # A bare swtpm socket on a fresh state dir leaves libtpms in failure mode,
+    # and the guest sees "AES-128-CFB missing?" instead of a usable TPM.
+    # Manufacture the state once per case; start_swtpm reuses it for both boots.
+    "$SWTPM_SETUP" --tpm2 --tpmstate "$tpm" --overwrite --pcr-banks sha256 ||
+      fail "swtpm_setup failed for $label"
+    cp "$WORK/disk.raw" "$cd/disk.raw" || fail "cannot copy the disk for $label"
+    cp "$VARS_ENROLLED" "$cd/vars.fd" || fail "cannot copy the variable store for $label"
+
+    echo "==> Secure Boot case $label: enrolling state with the signed UKI"
+    install_case_uki "$cd" "$UKI_SIGNED"
+    start_swtpm "$cd"
+    # Wait for enrollment: the unit runs in the initrd, before cryptsetup
+    # takes the LUKS lock, and is gated by the credential passed below.
+    boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL" 1
+    assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL_START" "$label-enroll"
+    assert_needle "$cd/enroll.log" "$NEEDLE_ENROLL" "$label-enroll"
+    assert_needle "$cd/enroll.log" "$NEEDLE_UNLOCK" "$label-enroll"
+
+    if [ "$label" = signed ]; then
+      echo "==> Secure Boot case signed: booting the signed update again"
+      install_case_uki "$cd" "$UKI_SIGNED"
+      start_swtpm "$cd"
+      boot_case signed "$SIGNED_LOG" "$cd" "$NEEDLE_UNLOCK" 0
+      assert_needle "$SIGNED_LOG" "$NEEDLE_UNLOCK" signed
+      assert_no_needle "$SIGNED_LOG" "$NEEDLE_FAILED" signed
+    else
+      echo "==> Secure Boot case unknown: booting the unknown PCR-key UKI"
+      install_case_uki "$cd" "$UKI_UNKNOWN"
+      start_swtpm "$cd"
+      boot_case unknown "$UNKNOWN_LOG" "$cd" "$NEEDLE_FAILED" 0
+      assert_needle "$UNKNOWN_LOG" "$NEEDLE_PCR" unknown
+      assert_needle "$UNKNOWN_LOG" "$NEEDLE_FAILED" unknown
+      assert_no_needle "$UNKNOWN_LOG" "$NEEDLE_UNLOCK" unknown
+    fi
+    kill "$(cat "$tpm/swtpm.pid")" 2>/dev/null || true
+  done
+  echo "Secure Boot serial logs: $SIGNED_LOG, $UNKNOWN_LOG"
+}
+
+secureboot_cases
