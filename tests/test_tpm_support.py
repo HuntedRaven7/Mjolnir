@@ -27,6 +27,8 @@ def main() -> int:
     dracut = (ROOT / "files/config/dracut/50-mjolnir-tpm2.conf").read_text()
     if "libcryptsetup-token-systemd-tpm2.so" not in dracut:
         errors.append("initramfs has no systemd TPM2 cryptsetup token plugin")
+    if "libtss2-tcti-device.so.0" not in dracut:
+        errors.append("initramfs has no TPM2 device TCTI for cryptenroll")
     if "mjolnir-initrd-pcr.conf" not in dracut:
         errors.append("initramfs does not install the PCR artifact tmpfiles rule")
 
