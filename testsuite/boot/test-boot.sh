@@ -359,6 +359,13 @@ install_case_uki() {
 
 boot_case() {
   local label="$1" log="$2" cd="$3" primary="$4" enroll="$5" pid elapsed=0
+  # The unit is gated by ConditionPathExists on this credential. Passing
+  # "=0" still creates the file and re-runs enrollment on later boots,
+  # where the empty slot has already been wiped. Presence is the gate.
+  local -a enroll_arg=()
+  if [ "$enroll" -eq 1 ]; then
+    enroll_arg=(-smbios type=11,value=io.systemd.credential:mjolnir.enroll=1)
+  fi
   SERIAL="$log"
   # The log lives in the user-owned WORK dir; root writes through this fd.
   # shellcheck disable=SC2024
@@ -371,7 +378,7 @@ boot_case() {
     -tpmdev emulator,id=tpm0,chardev=chrtpm \
     -device tpm-tis,tpmdev=tpm0 \
     -smbios type=11,value=io.systemd.credential:mjolnir.boot-report=1 \
-    -smbios "type=11,value=io.systemd.credential:mjolnir.enroll=$enroll" \
+    "${enroll_arg[@]}" \
     -smbios "type=11,value=io.systemd.credential.binary:varlink-httpd.tls.trust=$CA_B64" \
     -smbios type=11,value=io.systemd.credential:firstboot.locale=C.UTF-8 \
     -smbios type=11,value=io.systemd.credential:firstboot.keymap=us \

@@ -70,6 +70,12 @@ def main() -> int:
     if BASE_URL not in docs or not all(f in docs for f in ASSETS):
         errors.append("fixture docs do not document the stable URLs")
 
+    boot = read("testsuite/boot/test-boot.sh")
+    if "mjolnir.enroll=$enroll" in boot:
+        errors.append("enrollment credential must be absent, not '=0', on later boots")
+    if "enroll_arg" not in boot:
+        errors.append("enrollment credential is not optional in the boot harness")
+
     keys = ROOT / "files" / "boot-keys"
     if any(keys.glob("*.key")):
         errors.append("private keys are committed under files/boot-keys")
