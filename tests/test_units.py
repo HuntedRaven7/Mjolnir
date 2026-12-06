@@ -76,7 +76,7 @@ def main() -> int:
 
     unlocked = "files/config/systemd/mjolnir-state-unlocked.service"
     failed = "files/config/systemd/mjolnir-state-unseal-failed.service"
-    dropin = ("files/config/systemd/systemd-cryptsetup@mjolnir-state.service.d/"
+    dropin = ("files/config/systemd/systemd-cryptsetup@mjolnir\\x2dstate.service.d/"
               "10-mjolnir-failure.conf")
     dracut = "files/config/dracut/50-mjolnir-tpm2.conf"
     boot = "testsuite/boot/test-boot.sh"

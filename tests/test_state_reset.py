@@ -78,7 +78,7 @@ def check() -> list[str]:
         errors.append("crypttab: hardcoded device path")
 
     mount = text("files/config/systemd/var-lib-mjolnir.mount")
-    crypt_unit = "systemd-cryptsetup@mjolnir-state.service"
+    crypt_unit = "systemd-cryptsetup@mjolnir\\x2dstate.service"
     if not re.search(r"^After=.*cryptsetup\.target.*$", mount, re.MULTILINE):
         errors.append("var-lib-mjolnir.mount: does not order after cryptsetup.target")
     if not re.search(

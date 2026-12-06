@@ -37,7 +37,7 @@ required = [
     "/usr/lib/systemd/system/mjolnir-state-enroll.service",
     "/usr/lib/systemd/system/mjolnir-state-unlocked.service",
     "/usr/lib/systemd/system/mjolnir-state-unseal-failed.service",
-    "/usr/lib/systemd/system/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf",
+    "/usr/lib/systemd/system/systemd-cryptsetup@mjolnir\\x2dstate.service.d/10-mjolnir-failure.conf",
     "/usr/lib/systemd/system/mjolnir-reset-node-identity.service",
     "/usr/lib/systemd/system/mjolnir-reset-etcd-data.service",
     "/usr/lib/systemd/system/mjolnir-reset-full.service",

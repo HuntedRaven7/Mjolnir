@@ -80,8 +80,8 @@ config:
     mkdir -p /usr/lib/systemd/system/cryptsetup.target.wants
     ln -sf /usr/lib/systemd/system/mjolnir-state-enroll.service \
       /usr/lib/systemd/system/cryptsetup.target.wants/mjolnir-state-enroll.service
-    install -Dm644 /config/systemd/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf \
-      /usr/lib/systemd/system/systemd-cryptsetup@mjolnir-state.service.d/10-mjolnir-failure.conf
+    install -Dm644 /config/systemd/systemd-cryptsetup@mjolnir\x2dstate.service.d/10-mjolnir-failure.conf \
+      /usr/lib/systemd/system/systemd-cryptsetup@mjolnir\x2dstate.service.d/10-mjolnir-failure.conf
     # FSDK installs shared libraries in the multiarch libdir but ships an empty
     # /etc/ld.so.conf. dracut-install resolves DT_NEEDED from that file plus
     # /lib and /usr/lib, so with an empty config the initramfs contains no libc
