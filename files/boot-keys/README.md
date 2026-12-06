@@ -18,8 +18,9 @@ The published fixtures and their stable URLs are documented in
 - **Development / CI (non-release):** run `scripts/gen-dev-keys.sh` to generate
   throwaway keys here. The signing elements will also generate keys on demand
   if none are present (including `PCR.key`/`PCR.pub`).
-- **Release:** CI writes the real DB/PK/KEK keys here from secrets before
-  building. Never commit private keys — `*.key`, `*.crt` (except this README)
+- **Release (non-PR CI):** `scripts/ci-secureboot-keys.sh` writes the real
+  DB/VENDOR keys from CI secrets here and fails the build when any secret is
+  missing. Never commit private keys — `*.key`, `*.crt` (except this README)
   are gitignored.
 
 The `uki/boot-keys.bst` and `uki/mjolnir-uki.bst` elements are signing-only and

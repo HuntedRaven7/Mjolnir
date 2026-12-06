@@ -72,6 +72,16 @@ json_object *mjolnir_attestation(void) {
     json_object_object_add(root, "bootId", json_object_new_string(boot ? boot : ""));
     json_object_object_add(root, "machineId", json_object_new_string(mid ? mid : ""));
 
+    // Provisioned from the signed release manifest, never invented on the node.
+    // The verifier compares this evidence with its pinned image digest.
+    char *digest = slurp("/run/credentials/@system/mjolnir.image-digest", 128);
+    if (digest) {
+        size_t n = strlen(digest);
+        while (n && (digest[n-1] == '\n' || digest[n-1] == '\r')) digest[--n] = '\0';
+        json_object_object_add(root, "imageDigest", json_object_new_string(digest));
+        free(digest);
+    }
+
     if (have_tpm) {
         json_object *pcrs = json_object_new_object();
         for (size_t i = 0; i < sizeof(PCRS)/sizeof(PCRS[0]); i++) {

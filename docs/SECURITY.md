@@ -55,11 +55,14 @@ Mjolnir builds a **signed, sealed Unified Kernel Image (UKI)** using
   rootfs, and refuses to install unless the two agree. The digest, not a mutable
   path, is the root of trust. `testsuite/boot/test-boot.sh` runs this install and
   a subsequent OVMF boot on every pull request.
-- Keys are never committed. `files/boot-keys/` is gitignored; CI writes the real
-  DB/PK/KEK keys from secrets before release builds. Dev builds generate
-  throwaway keys at build time via `scripts/gen-dev-keys.sh` (or on demand in the
-  `uki/boot-keys.bst` element). Signing elements are never in a runtime stack,
-  because their BST artifacts contain key material.
+- Keys are never committed. `files/boot-keys/` is gitignored; non-PR CI builds
+  write the real DB/VENDOR keys from `MJOLNIR_DB_KEY`, `MJOLNIR_DB_CRT`,
+  `MJOLNIR_VENDOR_KEY` and `MJOLNIR_VENDOR_CRT` secrets via
+  `scripts/ci-secureboot-keys.sh`, which fails closed when any is absent.
+  Pull-request and local builds generate throwaway keys at build time via
+  `scripts/gen-dev-keys.sh` (or on demand in the `uki/boot-keys.bst` element).
+  Signing elements are never in a runtime stack, because their BST artifacts
+  contain key material.
 
 ### Debug UKI
 
@@ -94,6 +97,9 @@ that is deliberately an out-of-band, physically local step.
 
 - SHA-256 PCR values from `/sys/class/tpm/tpm0/pcr-sha256/*` when a TPM is present
 - SHA-256 hash of the binary TCG event log
+- the image digest from the `mjolnir.image-digest` systemd credential, written by
+  provisioning from the signed release manifest (see
+  [PROVISIONING.md](PROVISIONING.md))
 - SHA-256 hashes of every signed UKI discovered on the ESP, with the default
   bootc-managed entry (`EFI/Linux/bootc/bootc_composefs-*.efi`) preferred for
   the flat `uki.peHashSha256` field. The `uki.candidates` array also reports the
@@ -104,17 +110,21 @@ that is deliberately an out-of-band, physically local step.
   CRD compatibility
 - boot ID and machine ID
 
-**This is evidence, not a hardware-backed proof.** Full `TPM2_Quote` with a
-provisioned attestation key is deferred; the fleet controller decides the
-`verified` field. No TPM is required — the report falls back to software mode.
-No shell or interpreter is used in the image.
+**This is evidence, not a hardware-backed proof.** The node still does not
+generate a `TPM2_Quote`; it has no provisioned AK. A report in `tpm2` mode
+therefore cannot produce `verified: true` until the node emits a quote. The
+verifier validates the quote signature against the AK and binds its PCR digest
+to the reported PCR values. No TPM is required — the report falls back to
+software mode, which the verifier treats as unattested. No shell or interpreter
+is used in the image.
 
 ### Verifying a report
 
 `scripts/verify-attestation.py` runs on the verifier host, never on the node.
-It compares a report with the pinned values for the release and prints a JSON
-verdict; `--patch-node` writes that verdict to `status.attestation.verified`
-via `kubectl`:
+It compares a report with the pinned values for the release (composefs digest,
+UKI PE hash, image digest, PCR 11), requires a signed TPM quote for a `tpm2`
+report, and prints a JSON verdict; `--patch-node` writes that verdict to
+`status.attestation.verified` via `kubectl`:
 
 ```sh
 python3 scripts/verify-attestation.py --report report.json \

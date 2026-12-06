@@ -18,7 +18,7 @@ python3 scripts/make-credentials.py --out ./cred --role worker \
   --join-token "$TOKEN" --ca-cert-hash "sha256:$HASH" \
   --endpoint control-plane.example:6443 \
   --wifi-ssid homelab --wifi-psk "$PSK" \
-  --tls-ca ./client-ca.pem
+  --tls-ca ./client-ca.pem --image-digest "$IMAGE_DIGEST"
 ```
 
 Mount the resulting directory where the provisioning system expects it (for
@@ -74,6 +74,7 @@ to provisioning tooling outside the image.
 | `varlink-httpd.tls.trust` | varlink-httpd | PEM CA used to verify mTLS clients |
 | `journal.forward_to_socket` | journald | optional socket address for off-node journal export |
 | `mjolnir.boot-report` | boot report | opt-in: print `bootc status` JSON on the serial console |
+| `mjolnir.image-digest` | attestation | image digest (`sha256:<64 hex>`) from the signed release manifest; required for `verified: true` |
 | `registry-user`, `registry-token` | provisioning | optional GHCR credentials for the image pull |
 | `etcd-snapshot-url`, `etcd-snapshot-token` | etcd snapshot | HTTPS destination and bearer token for off-node snapshots |
 | `reset-confirm`, `reset-lone-cp` | reset services | TPM2-sealed confirmations, created off-node as `.cred` files |

@@ -38,6 +38,7 @@ jobs:
           python3 tests/test_initramfs_policy.py
           python3 tests/test_initramfs_sanitizer.py
           python3 tests/test_secureboot_fixtures.py
+          python3 tests/test_ci_secureboot_keys.py
       # Checks the pinned FSDK config script, not the built kernel. VXLAN is an
       # accepted gap: Cilium asks for tunnel-protocol=vxlan but FSDK's config
       # does not enable it yet. The boot test must cover the loaded modules.
@@ -103,6 +104,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: just cache-pull
+
+      - name: Install release Secure Boot keys
+        if: github.event_name != 'pull_request'
+        env:
+          MJOLNIR_DB_KEY: ${{ secrets.MJOLNIR_DB_KEY }}
+          MJOLNIR_DB_CRT: ${{ secrets.MJOLNIR_DB_CRT }}
+          MJOLNIR_VENDOR_KEY: ${{ secrets.MJOLNIR_VENDOR_KEY }}
+          MJOLNIR_VENDOR_CRT: ${{ secrets.MJOLNIR_VENDOR_CRT }}
+        run: bash scripts/ci-secureboot-keys.sh
 
       - name: Build and export image
         id: build-image

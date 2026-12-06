@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.util
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,59 +27,120 @@ ARGS = SimpleNamespace(
     expect_uki_pe=None,
     expect_image_digest=None,
     expect_pcr11=None,
-    require_event_log=False,
 )
 
-FULL = {
+PCRS = {"0": "1" * 64, "11": "d" * 64}
+BASE = {
     "method": "tpm2",
     "usrVerityRootHash": "a" * 64,
     "uki": {"peHashSha256": "b" * 64},
     "imageDigest": "sha256:" + "c" * 64,
-    "pcrValues": {"11": "d" * 96},
+    "pcrValues": dict(PCRS),
     "eventLogHashSha256": "e" * 64,
 }
 
 
+def attestation(pcrs: dict[str, str]) -> tuple[bytes, bytes]:
+    """Marshal a TPMS_ATTEST QUOTE over the selected SHA256 PCRs."""
+    indices = sorted(int(k) for k in pcrs)
+    select = bytearray(indices[-1] // 8 + 1)
+    for index in indices:
+        select[index // 8] |= 1 << (index % 8)
+    digest = hashlib.sha256(
+        b"".join(bytes.fromhex(pcrs[str(i)]) for i in indices)
+    ).digest()
+    blob = b"\x00\x04\xffTCG" + struct.pack(">H", 0x8018)
+    blob += b"\x00\x00" * 2  # qualifiedSigner, extraData
+    blob += struct.pack(">QII", 0, 0, 0) + b"\x01" + struct.pack(">Q", 0)
+    blob += struct.pack(">I", 1) + struct.pack(">HB", 0x000B, len(select))
+    blob += bytes(select) + struct.pack(">H", len(digest)) + digest
+    return blob, digest
+
+
+def make_quote(directory: Path, name: str, blob: bytes) -> dict[str, str]:
+    key, pub, sig, att = (directory / f"{name}-{s}" for s in
+                         ("key.pem", "pub.pem", "sig.bin", "att.bin"))
+    subprocess.run(["openssl", "genpkey", "-algorithm", "RSA",
+                    "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(key)],
+                   check=True, capture_output=True)
+    subprocess.run(["openssl", "pkey", "-in", str(key), "-pubout", "-out", str(pub)],
+                   check=True, capture_output=True)
+    att.write_bytes(blob)
+    subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key),
+                    "-out", str(sig), str(att)], check=True, capture_output=True)
+    return {
+        "akPublicKeyPem": pub.read_text(),
+        "attestationBase64": base64.b64encode(blob).decode(),
+        "signatureBase64": base64.b64encode(sig.read_bytes()).decode(),
+    }
+
+
 def main() -> int:
     errors: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        blob, _ = attestation(PCRS)
+        quote = make_quote(directory, "valid", blob)
+        full = {**BASE, "quote": quote}
 
-    empty = mod.verify({"method": "tpm2"}, ARGS)
-    if not empty:
-        errors.append("evidence-free tpm2 report verified with no reasons")
+        empty = mod.verify({"method": "tpm2"}, ARGS)
+        if not empty:
+            errors.append("evidence-free tpm2 report verified with no reasons")
 
-    for field in ("usrVerityRootHash", "imageDigest", "eventLogHashSha256"):
-        report = {k: v for k, v in FULL.items() if k != field}
-        if not mod.verify(report, ARGS):
-            errors.append(f"missing {field} verified")
-    for field, container in (("peHashSha256", "uki"), ("11", "pcrValues")):
-        report = dict(FULL)
-        report[container] = {}
-        if not mod.verify(report, ARGS):
-            errors.append(f"missing {container}.{field} verified")
+        for field in ("usrVerityRootHash", "imageDigest", "eventLogHashSha256", "quote"):
+            if not mod.verify({k: v for k, v in full.items() if k != field}, ARGS):
+                errors.append(f"missing {field} verified")
+        for field, container in (("peHashSha256", "uki"), ("11", "pcrValues")):
+            report = dict(full)
+            report[container] = {}
+            if not mod.verify(report, ARGS):
+                errors.append(f"missing {container}.{field} verified")
+        for field in quote:
+            report = dict(full, quote={k: v for k, v in quote.items() if k != field})
+            if not mod.verify(report, ARGS):
+                errors.append(f"missing quote.{field} verified")
 
-    if mod.verify(FULL, ARGS):
-        errors.append("complete report did not verify")
+        if mod.verify(full, ARGS):
+            errors.append("complete report did not verify")
 
-    any_args = SimpleNamespace(**{**vars(ARGS), "expect_method": "any"})
-    if not mod.verify(dict(FULL, method="none"), any_args):
-        errors.append("method=none report (the no-evidence fallback) verified")
+        bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
+        bad_sig[0] ^= 1
+        if not mod.verify(dict(full, quote={**quote,
+                "signatureBase64": base64.b64encode(bad_sig).decode()}), ARGS):
+            errors.append("tampered quote signature verified")
 
-    mismatch_args = vars(ARGS).copy()
-    mismatch_args["expect_pcr11"] = "f" * 96
-    mismatch = SimpleNamespace(**mismatch_args)
-    if not mod.verify(FULL, mismatch):
-        errors.append("wrong expected PCR 11 verified")
+        if not mod.verify(dict(full, pcrValues={**PCRS, "11": "f" * 64}), ARGS):
+            errors.append("quote did not bind report PCR values")
 
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
-        handle.write('{"method":"tpm2"}')
-        path = handle.name
-    proc = subprocess.run(
-        [sys.executable, str(SCRIPT), "--report", path, "--expect-method", "tpm2"],
-        capture_output=True, text=True,
-    )
-    Path(path).unlink()
-    if proc.returncode != 1 or '"verified": false' not in proc.stdout:
-        errors.append(f"CLI did not reject evidence-free report: rc={proc.returncode} {proc.stdout}")
+        bad_att = base64.b64decode(quote["attestationBase64"]).replace(b"\xffTCG", b"\xffTXX")
+        if not mod.verify(dict(full, quote={**quote,
+                "attestationBase64": base64.b64encode(bad_att).decode()}), ARGS):
+            errors.append("non-TPM attestation verified")
+
+        any_args = SimpleNamespace(**{**vars(ARGS), "expect_method": "any"})
+        if not mod.verify(dict(full, method="none"), any_args):
+            errors.append("method=none report (the no-evidence fallback) verified")
+
+        mismatch_args = vars(ARGS).copy()
+        mismatch_args["expect_pcr11"] = "f" * 64
+        if not mod.verify(full, SimpleNamespace(**mismatch_args)):
+            errors.append("wrong expected PCR 11 verified")
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            handle.write('{"method":"tpm2"}')
+            path = handle.name
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--report", path, "--expect-method", "tpm2"],
+            capture_output=True, text=True,
+        )
+        Path(path).unlink()
+        if proc.returncode != 1 or '"verified": false' not in proc.stdout:
+            errors.append(f"CLI did not reject evidence-free report: rc={proc.returncode} {proc.stdout}")
+
+        help_text = subprocess.run([sys.executable, str(SCRIPT), "--help"],
+                                   capture_output=True, text=True).stdout
+        if "--require-event-log" in help_text:
+            errors.append("dead --require-event-log flag still advertised")
 
     if errors:
         print("Attestation verifier checks FAILED:", file=sys.stderr)

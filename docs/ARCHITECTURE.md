@@ -225,13 +225,14 @@ dnf/Containerfile-specific ones (`setup-runner` with dnf, `dnf-cache`,
 - `quality.yml` (reproducibility, BST-native SBOM) has not yet gone green. The
   golden image diff now runs in `build.yml` on pushes to `testing` instead of
   on PRs.
-- Full remote attestation (reports/ledger, `TPM2_Quote`) is out of scope. The
-  signed UKI gives a stable PCR 11 measurement and the composefs digest is
+- Full `TPM2_Quote` emission by the node is out of scope (no provisioned AK).
+  The signed UKI gives a stable PCR 11 measurement and the composefs digest is
   pinned inside the signed `.cmdline`; `mjolnir-fleet status` reports both as
   evidence. `scripts/verify-attestation.py` is the verifier-side component: it
-  compares a report with the pinned release values and can set
-  `attestation.verified` on a MjolnirNode. A running fleet controller still has
-  to invoke it and supply the expected digests/PCR value.
+  compares a report with the pinned release values, requires a signed quote for
+  a `tpm2` report, and can set `attestation.verified` on a MjolnirNode. Without
+  a quote it fails closed. A running fleet controller still has to invoke it and
+  supply the expected digests/PCR value.
 - Cilium and KubeStellar image digests must be refreshed when versions are bumped.
 - BPF options are checked statically against the pinned FSDK config script by
   `tests/test_kernel_config.py`. VXLAN is a known gap: Cilium uses
