@@ -57,6 +57,10 @@ def main() -> int:
     if mod.verify(FULL, ARGS):
         errors.append("complete report did not verify")
 
+    any_args = SimpleNamespace(**{**vars(ARGS), "expect_method": "any"})
+    if not mod.verify(dict(FULL, method="none"), any_args):
+        errors.append("method=none report (the no-evidence fallback) verified")
+
     mismatch_args = vars(ARGS).copy()
     mismatch_args["expect_pcr11"] = "f" * 96
     mismatch = SimpleNamespace(**mismatch_args)

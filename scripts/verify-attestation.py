@@ -21,7 +21,11 @@ import subprocess
 import sys
 from typing import Any
 
-METHODS = ("tpm2", "software", "none")
+# "none" is the verifier's display fallback for a report with no method and a
+# CRD placeholder for an unattested node; it is never emitted by attest.c. A
+# report claiming "none" has no attestation method, so it must never satisfy
+# the verified=true positive-evidence contract.
+METHODS = ("tpm2", "software")
 
 
 def compare(label: str, expected: str, actual: Any, reasons: list[str]) -> None:

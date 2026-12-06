@@ -45,6 +45,11 @@ def main() -> int:
                 units.append((str(unit.relative_to(ROOT)), unit.read_text()))
     errors.extend(policy.check_units(units, allow))
 
+    # A shell in any Exec* directive must fail, not just ExecStart*.
+    synthetic = "[Service]\nExecStop=/bin/sh -c 'rm -rf /data'\n"
+    if not policy.check_units([("synthetic.service", synthetic)], policy.Allowlist()):
+        errors.append("check_units missed a shell in ExecStop")
+
     sysusers = ROOT / "files/config/sysusers.d/mjolnir.conf"
     errors.extend(policy.check_login_shells(
         sysusers.read_text() if sysusers.is_file() else "", allow
