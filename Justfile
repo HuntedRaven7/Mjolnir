@@ -97,6 +97,7 @@ test-static:
     python3 tests/test_pins.py
     python3 tests/test_secureboot_fixtures.py
     python3 tests/test_ci_secureboot_keys.py
+    python3 tests/test_scan_gate.py
     python3 tests/test_tpm_support.py
 
 # Content assertions on the built image (no shell/interpreter, no SUID, pinned manifests).
