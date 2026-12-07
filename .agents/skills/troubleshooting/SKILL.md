@@ -36,8 +36,8 @@ is unavailable. Use `if [ -d ... ]` for local sources staged as directories.
 ## Content check fails: forbidden path pattern
 
 A new dependency pulled in an interpreter/man page. Remove it in
-`elements/oci/mjolnir.bst` (deny-list + `find ... -delete`). Only license and doc
-directories are exempt in `tests/test_image_contents.py`.
+`elements/oci/mjolnir.bst` (deny-list + `find ... -delete`). No directory is
+exempt: license and doc files are scanned too.
 
 ## `bootc container lint` warns about `/var` tmpfiles
 
