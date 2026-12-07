@@ -92,7 +92,7 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
     memset(&name, 0, sizeof(name));
     memset(&qualified_name, 0, sizeof(qualified_name));
     rc = Tss2_Sys_ReadPublic(sys, MJOLNIR_AK_HANDLE, NULL, &pub, &name,
-                             &qualified_name);
+                             &qualified_name, NULL);
     if (rc != TSS2_RC_SUCCESS) {
         quote_error("ReadPublic", rc);
         goto done;
