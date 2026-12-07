@@ -1,0 +1,14 @@
+[Unit]
+Description=Create persistent bind sources on MjolnirState
+DefaultDependencies=no
+Requires=var-lib-mjolnir.mount
+After=var-lib-mjolnir.mount
+Before=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/mjolnir-bind-sources.conf
+
+[Install]
+WantedBy=local-fs.target
