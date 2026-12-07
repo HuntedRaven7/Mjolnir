@@ -128,7 +128,7 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
     memset(&quoted, 0, sizeof(quoted));
     memset(&signature, 0, sizeof(signature));
     rc = Tss2_Sys_Quote(sys, MJOLNIR_AK_HANDLE, NULL, &qualifying, &scheme,
-                        &sel, &quoted, &signature);
+                        &sel, &quoted, &signature, NULL);
     if (rc != TSS2_RC_SUCCESS) {
         quote_error("Quote", rc);
         goto done;
