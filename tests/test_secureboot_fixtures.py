@@ -136,9 +136,14 @@ def main() -> int:
     ):
         errors.append("CI must not opt out of the strict fixture gate")
 
-    keys = ROOT / "files" / "boot-keys"
-    if any(keys.glob("*.key")):
-        errors.append("private keys are committed under files/boot-keys")
+    # ci-secureboot-keys.sh writes real keys into files/boot-keys/ on release
+    # runners, so a directory glob flags untracked CI workspace files. Only
+    # git-tracked key material is a repository leak.
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "files/boot-keys"],
+        check=True, capture_output=True, text=True).stdout.splitlines()
+    if any(path.endswith(".key") for path in tracked):
+        errors.append("private keys are tracked under files/boot-keys")
 
     if errors:
         for error in errors:
