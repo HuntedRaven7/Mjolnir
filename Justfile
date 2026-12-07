@@ -86,6 +86,7 @@ test-static:
     python3 tests/test_state_reset.py
     python3 tests/test_bootc_patch.py
     python3 tests/test_attestation_verifier.py
+    python3 tests/test_provision_ak.py
     python3 tests/test_fleet_varlink.py
     python3 tests/test_fleet_runner.py
     python3 tests/test_initramfs_policy.py

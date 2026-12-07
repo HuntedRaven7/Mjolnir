@@ -27,6 +27,7 @@ ARGS = SimpleNamespace(
     expect_uki_pe=None,
     expect_image_digest=None,
     expect_pcr11=None,
+    ak_inventory=None,
 )
 
 PCRS = {"0": "1" * 64, "11": "d" * 64}
@@ -102,6 +103,19 @@ def main() -> int:
 
         if mod.verify(full, ARGS):
             errors.append("complete report did not verify")
+
+        # An inventory pins the AK public key: a self-carried, unpinned key
+        # must fail even when its quote signature is otherwise valid.
+        inventory = directory / "inventory"
+        inventory.mkdir()
+        (inventory / "node.pem").write_text(quote["akPublicKeyPem"])
+        pinned_args = SimpleNamespace(**{**vars(ARGS), "ak_inventory": str(inventory)})
+        if mod.verify(full, pinned_args):
+            errors.append("pinned AK report did not verify")
+        other = make_quote(directory, "other", blob)
+        (inventory / "node.pem").write_text(other["akPublicKeyPem"])
+        if not mod.verify(full, pinned_args):
+            errors.append("unpinned AK report verified")
 
         # The compiled emitter selects exactly these 13 SHA-256 PCRs (mask
         # 0xBF, 0xFA). The verifier must bind a quote over that full selection.
