@@ -207,12 +207,37 @@ jobs:
 
       - name: Scan image
         uses: projectbluefin/actions/bootc-build/scan-image@c2fbf14d383ff29cf59df824255956cb72279a15 # v1
-        continue-on-error: true
         with:
           input: /tmp/scan-image.tar
           severity-threshold: CRITICAL
-          exit-code: '0'
+          exit-code: '1'
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The pinned scan action reports CVEs without failing (exit-code is a
+      # deprecated no-op), so gate on its findings file here. SARIF upload
+      # stays inside the action and runs via its own `if: always()`.
+      - name: Fail on CRITICAL scan findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          findings = pathlib.Path("scan-image-critical-findings.json")
+          if not findings.is_file():
+              print("::error::Scan findings unavailable; refusing to pass the gate")
+              sys.exit(1)
+          critical = json.loads(findings.read_text()).get("critical_entries", [])
+          if critical:
+              for entry in critical:
+                  print(
+                      f"::error::{entry['cve']} in {entry['package']} "
+                      f"{entry['installed']} blocks this build"
+                  )
+              sys.exit(1)
+          print("No CRITICAL findings; scan gate passed")
+          PY
 
       # The pushed :testing image is the candidate for the manual :stable
       # promotion in execute-release.yml. Downstream jobs pull :testing after
