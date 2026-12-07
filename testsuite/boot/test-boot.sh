@@ -15,6 +15,9 @@ set -euo pipefail
 IMAGE="${1:-localhost/mjolnir:latest}"
 WORK="${RUNNER_TEMP:-/tmp}/mjolnir-boot-test"
 SERIAL="$WORK/serial.log"
+# CI sets this so a missing/provisioning-broken fixture fails the gate instead
+# of silently skipping the Secure Boot and TPM unseal assertions.
+REQUIRE_FIXTURES="${MJOLNIR_REQUIRE_FIXTURES:-0}"
 
 fail() {
   echo "::error::$*" >&2
