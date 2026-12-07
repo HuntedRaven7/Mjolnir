@@ -552,6 +552,18 @@
       "interpreter": "/usr/bin/env",
       "reason": "FSDK helper script; its interpreter is not shipped in the image.",
       "ref": "baseline"
+    },
+    {
+      "path": "usr/share/doc/demo.sh",
+      "interpreter": "/bin/sh",
+      "reason": "Upstream documentation example shipped by FSDK; /bin/sh is removed from the image so it cannot execute. Content is scanned, exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/licenses/freedesktop-sdk/xz/build-aux/license-check.sh",
+      "interpreter": "/bin/sh",
+      "reason": "Upstream license-check helper in FSDK docs; /bin/sh is removed from the image so it cannot execute. Content is scanned, exception is explicit.",
+      "ref": "#94"
     }
   ],
   "content_elf": [],

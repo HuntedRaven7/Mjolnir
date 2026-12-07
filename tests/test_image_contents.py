@@ -83,6 +83,11 @@ def check_paths(paths: list[str]) -> list[str]:
         if exact in pathset:
             errors.append(f"forbidden binary present: /{exact}")
     for path in paths:
+        # Directory names under docs/licenses are upstream packaging layout,
+        # not interpreters shipped by the image. Content there is still
+        # scanned by interpreter_policy.check_content.
+        if path.startswith(("usr/share/doc/", "usr/share/licenses/")):
+            continue
         for pattern in FORBIDDEN_PATTERNS:
             if pattern.search(path):
                 errors.append(f"forbidden path pattern: /{path}")
