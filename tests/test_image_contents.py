@@ -97,11 +97,14 @@ def check_paths(paths: list[str]) -> list[str]:
 
 def check(image: str) -> list[str]:
     import interpreter_policy as policy
+    import test_tpm_support as tpm_support
 
     errors: list[str] = []
     allow = policy.load_allowlist()
+    initramfs_count = 0
 
     def inspect(path: str, blob: bytes) -> None:
+        nonlocal initramfs_count
         errors.extend(policy.check_content([(path, blob)], allow))
         if policy.looks_like_initramfs(blob):
             try:
@@ -109,9 +112,16 @@ def check(image: str) -> list[str]:
             except (ValueError, ImportError) as exc:
                 errors.append(f"[initramfs] cannot walk /{path}: {exc}")
             else:
+                initramfs_count += 1
+                errors.extend(
+                    f"[initramfs] /{path}: {e}"
+                    for e in tpm_support.check_initramfs_tpm(members)
+                )
                 errors.extend(policy.check_initramfs(members))
 
     paths, suid = image_files(image, on_file=inspect)
+    if initramfs_count == 0:
+        errors.append("no initramfs found in image; cannot prove TPM2 prerequisites")
     errors.extend(check_paths(paths))
     pathset = set(paths)
     for d in FORBIDDEN_DIRS:

@@ -92,7 +92,10 @@ harness, not for this gate:
 Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
 `UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
 `GRACE_SECONDS`, and the needle overrides `UNLOCK_NEEDLE`, `ENROLL_NEEDLE`,
-`ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. With no fixtures in `FIXTURE_DIR` the two cases write
-SKIP logs and the run stays green; the assertions in the script and the static
-checks in `tests/test_units.py` still run on every PR.
+`ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. Missing fixtures are
+an error by default: `just boot-test` and the `image` CI job both fail loudly if
+`FIXTURE_DIR` does not hold the three release assets. For a local run that
+intentionally wants the SKIP logs instead, set
+`MJOLNIR_ALLOW_MISSING_FIXTURES=1 just boot-test`; CI never sets that opt-out.
+The static checks in `tests/test_units.py` still run on every PR regardless.
 Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.
