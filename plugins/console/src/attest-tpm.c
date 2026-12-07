@@ -134,7 +134,8 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
         goto done;
     }
 
-    const TPM2B_DIGEST *sig = NULL;
+    /* Both RSASSA and RSAPSS carry a TPM2B_PUBLIC_KEY_RSA signature buffer. */
+    const TPM2B_PUBLIC_KEY_RSA *sig = NULL;
     if (signature.sigAlg == TPM2_ALG_RSASSA)
         sig = &signature.signature.rsassa.sig;
     else if (signature.sigAlg == TPM2_ALG_RSAPSS)
