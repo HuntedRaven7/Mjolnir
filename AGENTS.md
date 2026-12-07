@@ -8,7 +8,7 @@ changing anything that affects the image content.
 
 1. **No shell, SSH daemon, or language interpreter in the image.** This applies
    to `/usr`, to every layer that can be merged or enabled, and to boot
-   artifacts such as the initramfs. Use compiled helpers (`src/`, Rust) instead
+   artifacts such as the initramfs. Use compiled helpers (`src/`, C) instead
    of scripts. `tests/test_image_contents.py` fails the build on violations.
 2. **No k0s.** Kubernetes is upstream kubeadm only.
 3. **Everything downloaded is pinned by sha256** in `include/versions.yml` and

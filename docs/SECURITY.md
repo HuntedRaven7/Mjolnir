@@ -133,9 +133,11 @@ the CRD schema allows that field only for the verifier.
 ## Encrypted state and signed PCR 11 policy
 
 `MjolnirState` is a LUKS2 partition created by `systemd-repart` with an empty
-first-boot slot. `mjolnir-state-enroll.service` replaces that slot with a TPM2
-enrollment bound to **PCR 7** (Secure Boot state) and a **signed PCR 11
-policy**. Enrollment uses `systemd-cryptenroll` and fails closed when the
+first-boot slot. `mjolnir-state-enroll.service` runs in the initrd before
+cryptsetup takes the LUKS lock and replaces that slot with a TPM2 enrollment
+bound to **PCR 7** (Secure Boot state) and a **signed PCR 11
+policy**. It is gated by the `mjolnir.enroll` credential, which provisioning
+passes only on the first boot. Enrollment uses `systemd-cryptenroll` and fails closed when the
 signature or public key from the signed UKI is absent.
 
 The PCR signing key is generated or injected only in the signing-only
@@ -148,6 +150,25 @@ runtime image's configuration.
 The initramfs is built with the dracut `crypt` module and the systemd TPM2
 cryptsetup token plugin, whose ELF dependencies pull in `tpm2-tss`. It includes
 the build-time `/etc/crypttab`.
+
+The unlock outcome has a stable serial contract. `mjolnir-state-enroll.service`
+prints `MjolnirState: PCR policy enrolled` once the TPM2 slot is bound, and
+`mjolnir-state-unlocked.service` prints `MjolnirState: unlocked` after
+`var-lib-mjolnir.mount`. An `OnFailure=`
+drop-in on `systemd-cryptsetup@mjolnir-state.service` starts
+`mjolnir-state-unseal-failed.service`, which prints `PCR policy`,
+`Failed to unseal` and the distinctive `MjolnirState: PCR policy miss` and
+`MjolnirState: PCR unseal failed`. The distinctive needles are what the boot
+assertions check: systemd-tpm2-setup logs a generic `Failed to unseal` and
+systemd-pcrlock logs `Calculated new PCR policy` on a healthy boot. The
+drop-in and the failure unit are also sealed into the
+initramfs, because a PCR policy miss fails cryptsetup before switch-root. No
+key material changes and the PCR 7 plus signed PCR 11 binding is untouched.
+`testsuite/boot/test-boot.sh` boots two isolated OVMF plus swtpm cases against
+the signed and unknown-key UKIs and asserts those needles. The harness keeps
+each enroll VM alive until the enrollment needle appears, so it cannot mistake
+the empty-key slot provisioned by `systemd-repart` for a PCR-bound slot; see
+[testsuite/README.md](../testsuite/README.md) for the fixture contract.
 
 ## Factory reset
 

@@ -43,19 +43,49 @@ config:
       "${root}/usr/lib/tmpfiles.d/mjolnir-volatile.conf"
     install -Dm644 /config/systemd/var-lib-mjolnir.mount \
       "${root}/usr/lib/systemd/system/var-lib-mjolnir.mount"
+    # The cryptsetup instance drop-in lives in a directory, so the *.service
+    # glob below does not copy it. The initramfs stages its own copy.
+    esc=$(printf '%s' '\x2d')
+    install -Dm644 "/config/systemd/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf" \
+      "${root}/usr/lib/systemd/system/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf"
+    # systemd.volatile=yes reseeds /etc from /usr/share/factory/etc each boot.
+    # Preset symlinks are created after local-fs.target's initial transaction,
+    # so stage every state mount's wants link in factory /etc at build time.
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants"
     for m in var-lib-mjolnir var-lib-etcd etc-machine-id \
              etc-NetworkManager-system-connections \
              var-lib-containerd var-lib-kubelet var-log-journal var-lib-cni \
              etc-kubernetes; do
-      if [ "${m}" != "var-lib-mjolnir" ]; then
-        install -Dm644 "/config/systemd/${m}.mount" \
-          "${root}/usr/lib/systemd/system/${m}.mount"
-      fi
+      install -Dm644 "/config/systemd/${m}.mount" \
+        "${root}/usr/lib/systemd/system/${m}.mount"
+      ln -sf "/usr/lib/systemd/system/${m}.mount" \
+        "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/${m}.mount"
     done
+    # The bind sources live on MjolnirState, which is only mounted at
+    # local-fs.target. Create them in that window, before the bind mounts run.
+    install -Dm644 /config/systemd/mjolnir-bind-sources.service \
+      "${root}/usr/lib/systemd/system/mjolnir-bind-sources.service"
+    ln -sf /usr/lib/systemd/system/mjolnir-bind-sources.service \
+      "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/mjolnir-bind-sources.service"
+    install -Dm644 /config/tmpfiles.d/mjolnir-bind-sources.conf \
+      "${root}/usr/lib/tmpfiles.d/mjolnir-bind-sources.conf"
     install -Dm644 /config/containerd-config.toml "${root}/usr/share/mjolnir/containerd/config.toml"
     install -Dm644 /config/crictl.yaml "${root}/etc/crictl.yaml"
     install -Dm644 /config/presets/80-mjolnir.preset \
       "${root}/usr/lib/systemd/system-preset/80-mjolnir.preset"
+    # systemd.volatile=yes seeds /etc from /usr/share/factory/etc on every
+    # boot. Preset symlinks created once the manager starts are too late for
+    # local-fs.target's initial transaction, so stage the state wants here as
+    # well; otherwise var-lib-mjolnir.mount and the needle units never run.
+    mkdir -p "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants" \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants"
+    ln -sf /usr/lib/systemd/system/var-lib-mjolnir.mount \
+      "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/var-lib-mjolnir.mount"
+    # The unlock needle runs at multi-user.target; preset symlinks appear
+    # after local-fs.target's initial transaction, so stage its wants here.
+    # State enrollment now runs in the initrd before cryptsetup attaches.
+    ln -sf /usr/lib/systemd/system/mjolnir-state-unlocked.service \
+      "${root}/usr/share/factory/etc/systemd/system/multi-user.target.wants/mjolnir-state-unlocked.service"
     mkdir -p "${root}/usr/lib/systemd/system"
     cp /config/systemd/*.service /config/systemd/*.socket /config/systemd/*.timer \
       "${root}/usr/lib/systemd/system/" 2>/dev/null || true

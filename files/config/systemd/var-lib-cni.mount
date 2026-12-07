@@ -3,6 +3,8 @@ Description=Persistent CNI IPAM state
 DefaultDependencies=no
 Requires=var-lib-mjolnir.mount
 After=var-lib-mjolnir.mount
+Requires=mjolnir-bind-sources.service
+After=mjolnir-bind-sources.service
 Before=local-fs.target
 
 [Mount]

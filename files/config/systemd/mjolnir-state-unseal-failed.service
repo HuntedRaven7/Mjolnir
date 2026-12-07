@@ -1,0 +1,19 @@
+[Unit]
+Description=Report a TPM2 PCR policy unseal failure on the serial console
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+# The failure happens in the initramfs, before switch-root. `console` alone is
+# not a valid systemd output specifier, so use `journal+console`: journald is
+# running in the initramfs and the signed cmdline forwards it to ttyS0.
+ExecStart=/usr/bin/echo PCR policy
+ExecStart=/usr/bin/echo Failed to unseal
+# Distinctive needles: systemd-tpm2-setup logs "Failed to unseal" and
+# systemd-pcrlock logs "Calculated new PCR policy" on a healthy boot, so the
+# assertions must not match those generic strings. Keep the two lines above
+# for the downstream consumer that greps them.
+ExecStart=/usr/bin/echo MjolnirState: PCR policy miss
+ExecStart=/usr/bin/echo MjolnirState: PCR unseal failed
+StandardOutput=journal+console
+StandardError=journal+console

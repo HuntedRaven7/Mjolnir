@@ -25,6 +25,76 @@ FORBIDDEN = [
 PIN = re.compile(r"image:\s*\"?[^\s\"]*[/:][^\s\"]*\"")
 
 
+PERSISTENT_MOUNTS = [
+    "var-lib-mjolnir",
+    "var-lib-etcd",
+    "etc-machine-id",
+    "etc-NetworkManager-system-connections",
+    "var-lib-containerd",
+    "var-lib-kubelet",
+    "var-log-journal",
+    "var-lib-cni",
+    "etc-kubernetes",
+]
+
+BIND_SOURCES = ROOT / "files/config/tmpfiles.d/mjolnir-bind-sources.conf"
+EARLY_SERVICE = "mjolnir-bind-sources.service"
+
+
+def check_persistent_mounts() -> list[str]:
+    """Every state mount must be enabled at local-fs.target with its source."""
+    errors: list[str] = []
+    bst = (ROOT / "elements/config/files.bst").read_text()
+
+    loop = re.search(r"for m in (.+?); do", bst, re.DOTALL)
+    names = set(loop.group(1).split()) if loop else set()
+    if not loop or "/local-fs.target.wants/${m}.mount" not in bst:
+        errors.append("files.bst: no factory local-fs.target.wants staging")
+    for name in PERSISTENT_MOUNTS:
+        if name not in names:
+            errors.append(f"files.bst: {name}.mount missing from factory wants loop")
+
+    service = ROOT / "files/config/systemd" / EARLY_SERVICE
+    svc = service.read_text() if service.is_file() else ""
+    if not svc:
+        errors.append(f"{EARLY_SERVICE}: missing")
+    for line in (
+        "Requires=var-lib-mjolnir.mount",
+        "After=var-lib-mjolnir.mount",
+        "Before=local-fs.target",
+        "ExecStart=/usr/bin/systemd-tmpfiles --create /usr/lib/tmpfiles.d/mjolnir-bind-sources.conf",
+    ):
+        if line not in svc:
+            errors.append(f"{EARLY_SERVICE}: missing {line}")
+    if f"install -Dm644 /config/systemd/{EARLY_SERVICE}" not in bst:
+        errors.append(f"files.bst: {EARLY_SERVICE} is not installed")
+    if "mjolnir-bind-sources.conf" not in bst:
+        errors.append("files.bst: mjolnir-bind-sources.conf is not installed")
+
+    rules = BIND_SOURCES.read_text() if BIND_SOURCES.is_file() else ""
+    for name in PERSISTENT_MOUNTS:
+        unit = ROOT / "files/config/systemd" / f"{name}.mount"
+        text = unit.read_text() if unit.is_file() else ""
+        if not text:
+            errors.append(f"{name}.mount: missing")
+            continue
+        if not re.search(r"^WantedBy=local-fs\.target\s*$", text, re.MULTILINE):
+            errors.append(f"{name}.mount: missing WantedBy=local-fs.target")
+        what = re.search(r"^What=(\S+)$", text, re.MULTILINE)
+        if not what:
+            errors.append(f"{name}.mount: missing What=")
+        elif name == "var-lib-mjolnir":
+            if not what.group(1).startswith("/dev/disk/by-"):
+                errors.append(f"{name}.mount: source is not a discoverable device path")
+        elif not re.search(rf"^[df]\s+{re.escape(what.group(1))}\s", rules, re.MULTILINE):
+            errors.append(f"{name}.mount: no bind-source rule for {what.group(1)}")
+        if name != "var-lib-mjolnir":
+            for line in (f"Requires={EARLY_SERVICE}", f"After={EARLY_SERVICE}"):
+                if line not in text:
+                    errors.append(f"{name}.mount: missing {line}")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     for d in UNIT_DIRS:
@@ -45,6 +115,11 @@ def main() -> int:
                 units.append((str(unit.relative_to(ROOT)), unit.read_text()))
     errors.extend(policy.check_units(units, allow))
 
+    # A shell in any Exec* directive must fail, not just ExecStart*.
+    synthetic = "[Service]\nExecStop=/bin/sh -c 'rm -rf /data'\n"
+    if not policy.check_units([("synthetic.service", synthetic)], policy.Allowlist()):
+        errors.append("check_units missed a shell in ExecStop")
+
     sysusers = ROOT / "files/config/sysusers.d/mjolnir.conf"
     errors.extend(policy.check_login_shells(
         sysusers.read_text() if sysusers.is_file() else "", allow
@@ -63,12 +138,109 @@ def main() -> int:
     if "/run/credentials/@system/mjolnir.boot-report" not in report_text:
         errors.append("mjolnir-boot-report.service: missing dotted boot-report credential gate")
 
+    # mjolnir-wifi.service is enabled by 80-mjolnir.preset. A unit with no
+    # [Install] section is "static": systemctl preset cannot enable it, so the
+    # WiFi credential provisioning never runs. Guard the enablement contract.
+    wifi = ROOT / "files/config/systemd/mjolnir-wifi.service"
+    wifi_text = wifi.read_text() if wifi.is_file() else ""
+    if not re.search(r"^\[Install\]\s*$", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: missing [Install] section (preset cannot enable it)")
+    elif not re.search(r"^WantedBy=\S+", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: [Install] has no WantedBy= target")
+    # Secure Boot serial needles are an external contract: Gram greps for the
+    # exact strings. Check the units, the drop-in that fires on a cryptsetup
+    # failure, and the boot assertions that consume them.
+    def text_at(relative: str) -> str:
+        path = ROOT / relative
+        return path.read_text() if path.is_file() else ""
+
+    def require(relative: str, needle: str, label: str) -> None:
+        if needle not in text_at(relative):
+            errors.append(f"{relative}: missing {label}: {needle!r}")
+
+    unlocked = "files/config/systemd/mjolnir-state-unlocked.service"
+    failed = "files/config/systemd/mjolnir-state-unseal-failed.service"
+    dropin = ("files/config/systemd/systemd-cryptsetup@mjolnir\\x2dstate.service.d/"
+              "10-mjolnir-failure.conf")
+    dracut = "files/config/dracut/50-mjolnir-tpm2.conf"
+    boot = "testsuite/boot/test-boot.sh"
+
+    require(unlocked, "ExecStart=/usr/bin/echo MjolnirState: unlocked", "unlock needle")
+    require(unlocked, "ConditionPathExists=/dev/disk/by-label/MjolnirState", "unlock condition")
+    require(unlocked, "WantedBy=multi-user.target", "unlock target")
+    require("files/config/presets/80-mjolnir.preset",
+            "enable mjolnir-state-unlocked.service", "unlock preset")
+    require(failed, "ExecStart=/usr/bin/echo PCR policy", "PCR needle")
+    require(failed, "ExecStart=/usr/bin/echo Failed to unseal", "unseal failure needle")
+    require(failed, "ExecStart=/usr/bin/echo MjolnirState: PCR policy miss",
+            "distinctive PCR needle")
+    require(failed, "ExecStart=/usr/bin/echo MjolnirState: PCR unseal failed",
+            "distinctive unseal failure needle")
+    # A bare `console` is not a valid StandardOutput= specifier: systemd drops
+    # it and the needle never reaches the serial log. Both units must forward
+    # through journald *and* the console (enabled by the signed cmdline).
+    for unit in (unlocked, failed):
+        require(unit, "StandardOutput=journal+console", "journal+console output")
+        require(unit, "StandardError=journal+console", "journal+console error output")
+        for key in ("StandardOutput", "StandardError"):
+            if re.search(rf"^{key}=console\s*$", text_at(unit), re.MULTILINE):
+                errors.append(f"{unit}: invalid bare '{key}=console' specifier")
+    require(dropin, "OnFailure=mjolnir-state-unseal-failed.service", "failure wiring")
+    require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
+    require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
+    require(dracut, "/usr/bin/echo", "initramfs echo binary")
+    for needle in ("MjolnirState: unlocked", "MjolnirState: enrollment starting",
+                   "MjolnirState: PCR policy enrolled", "MjolnirState: PCR policy miss",
+                   "MjolnirState: PCR unseal failed"):
+        require(boot, needle, "boot assertion needle")
+    # The enroll VM must be kept alive until cryptenroll has bound the slot.
+    require(boot, 'boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"',
+            "enrollment-gated enroll boot")
+    # The cases start from a disk whose encrypted state partition already
+    # exists; otherwise repart creates it after cryptsetup has timed out.
+    require(boot, "provision_state_partition", "state partition provisioning")
+    # volatile /etc is seeded from factory /etc: the mount and the unlock
+    # needle must be in their target wants before transactions are computed.
+    files_bst = "elements/config/files.bst"
+    require(files_bst, "local-fs.target.wants/var-lib-mjolnir.mount",
+            "factory local-fs wants for the state mount")
+    require(files_bst, "multi-user.target.wants/mjolnir-state-unlocked.service",
+            "factory multi-user wants for the unlock needle")
+
+    # Enrollment runs in the initrd, before cryptsetup holds the LUKS lock.
+    initramfs_bst = "elements/kernel/initramfs.bst"
+    require(initramfs_bst, "/config/systemd/mjolnir-state-enroll.service",
+            "initramfs enrollment unit")
+    require(initramfs_bst, "cryptsetup.target.wants/mjolnir-state-enroll.service",
+            "initramfs enrollment wants")
+    dracut = "files/config/dracut/50-mjolnir-tpm2.conf"
+    require(dracut, "cryptsetup.target.wants/mjolnir-state-enroll.service",
+            "dracut installs enrollment wants")
+    enroll = "files/config/systemd/mjolnir-state-enroll.service"
+    require(enroll, "Before=initrd-root-device.target cryptsetup.target",
+            "enrollment before cryptsetup")
+    require(enroll, "systemd-pcrphase-initrd.service",
+            "enrollment after initrd PCR phase extensions")
+    require(enroll, "systemd-cryptsetup@mjolnir\\x2dstate.service",
+            "enrollment before the state cryptsetup instance")
+    require(enroll, "dev-disk-by\\x2dpartlabel-MjolnirState.device",
+            "enrollment waits for the state partition")
+    require(enroll, "ConditionPathExists=/run/credentials/@system/mjolnir.enroll",
+            "enrollment credential gate")
+    require(enroll, "ExecStartPre=/usr/bin/echo MjolnirState: enrollment starting",
+            "enrollment start needle")
+    require(enroll, "ExecStart=/usr/bin/echo MjolnirState: PCR policy enrolled",
+            "enrollment completion needle")
+    require(enroll, "StandardOutput=journal+console", "journal+console output")
+    require(enroll, "StandardError=journal+console", "journal+console error output")
+
     # Lid switches must never suspend an unattended node.
     logind = ROOT / "files/config/logind/50-ignore-lid.conf"
     logind_text = logind.read_text() if logind.is_file() else ""
     for key in ("HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked"):
         if not re.search(rf"^{key}\s*=\s*ignore\s*$", logind_text, re.MULTILINE):
             errors.append(f"{logind.relative_to(ROOT)}: {key} is not set to ignore")
+    errors.extend(check_persistent_mounts())
     if errors:
         print("Static configuration checks FAILED:", file=__import__("sys").stderr)
         for e in errors:

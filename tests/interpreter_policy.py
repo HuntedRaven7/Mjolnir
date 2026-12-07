@@ -338,12 +338,12 @@ def check_units(units: Iterable[tuple[str, str]], allow: Allowlist) -> list[str]
     errors = []
     for path, text in units:
         for lineno, line in enumerate(text.splitlines(), 1):
-            if not re.match(r"\s*ExecStart(?:Pre|Post)?=", line):
+            if not re.match(r"\s*Exec[A-Za-z]*=", line):
                 continue
             value = line.split("=", 1)[1]
             if SHELL_EXEC.search(value) and not allow.has("unit_exec", f"{path}:{lineno}"):
                 errors.append(
-                    f"[unit] {path}:{lineno}: ExecStart uses an interpreter or shell: "
+                    f"[unit] {path}:{lineno}: Exec directive uses an interpreter or shell: "
                     f"{value.strip()!r}; use a direct binary path, or allowlist with a reason"
                 )
     return errors
