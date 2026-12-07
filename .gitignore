@@ -1,6 +1,7 @@
 # BuildStream / build outputs
 /.bst/
 /.build-out/
+/sbom_out/
 /build/
 /dist/
 /*.ociarchive

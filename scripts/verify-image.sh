@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify image signature, legacy .sig tag and SBOM attestation.
+# Verify image signature, legacy .sig tag and mandatory SBOM attestation.
 set -euo pipefail
 IMAGE="${1:-ghcr.io/huntedraven7/mjolnir:testing}"
 DIGEST="${2:-}"
@@ -26,5 +26,6 @@ if cosign verify-attestation --type https://spdx.dev/Document/v2.3 \
     --certificate-oidc-issuer "$ISSUER" "$REF" >/dev/null 2>&1; then
   echo "PASS: SPDX SBOM attestation"
 else
-  echo "WARN: no SPDX v2.3 attestation on this image"
+  echo "ERROR: no SPDX v2.3 attestation on this image; refusing to promote" >&2
+  exit 1
 fi

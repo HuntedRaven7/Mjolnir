@@ -84,6 +84,14 @@ jobs:
             echo "::error::No successful build workflow run for ${SHA}; cannot promote" >&2
             exit 1
           fi
+          # A green workflow run can still have skipped the image job. Hard
+          # rule 11 needs that job's own completed, successful conclusion.
+          IMAGE_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/jobs" \
+            --jq '[.jobs[] | select(.name == "image") | .conclusion][0] // "missing"')
+          if [ "${IMAGE_CONCLUSION}" != "success" ]; then
+            echo "::error::image job in build run ${RUN} did not succeed (conclusion: ${IMAGE_CONCLUSION}); cannot promote" >&2
+            exit 1
+          fi
           echo "run_id=${RUN}" >> "$GITHUB_OUTPUT"
           echo "Successful build run: ${RUN}"
 

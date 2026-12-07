@@ -17,13 +17,14 @@ change rather than a silent carve-out.
 Mjolnir publishes an **SPDX 2.3 SBOM generated from the BuildStream source
 graph** (`just sbom`), using `buildstream-sbom` pinned by commit in
 `include/versions.yml`. This captures junctioned FSDK sources that a post-build
-syft scan cannot see. The SBOM is uploaded as a CI artifact and can be attached
-to the image as an OCI referrer with `oras attach`.
+syft scan cannot see. Non-PR builds generate it during the `image` job and
+push it as an SPDX v2.3 attestation on the image digest; the `quality.yml` job
+also uploads it as a CI artifact.
 
 Verify a published image with `scripts/verify-image.sh IMAGE DIGEST`:
 - keyless `cosign verify` with our workflow identity
 - legacy `.sig` tag presence (bootc/podman compatibility)
-- SPDX v2.3 attestation when available
+- mandatory SPDX v2.3 attestation whose predicate is that BST-native SBOM
 
 `sign-and-publish@v1` is configured with `generate-sbom: false`, signs the
 immutable digest pushed by the build, and uses an explicit
