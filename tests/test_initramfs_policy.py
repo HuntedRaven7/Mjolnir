@@ -148,6 +148,35 @@ def test_initramfs_tpm_prerequisites_missing() -> None:
         assert any(needle in e for e in errors), (needle, errors)
 
 
+def test_image_content_check_walks_initramfs_tpm_artifacts() -> None:
+    import test_image_contents as image_contents
+    from test_tpm_support import TPM_TOKEN_PLUGIN, TSS_LIBS
+
+    entries = [
+        newc(f"usr/lib/cryptsetup/{TPM_TOKEN_PLUGIN}", b"\x7fELF"),
+        *[newc(f"usr/lib/x86_64-linux-gnu/{lib}", b"\x7fELF") for lib in TSS_LIBS],
+        newc("usr/lib/tmpfiles.d/cryptsetup.conf", b"d /run/cryptsetup 0700 root root -\n"),
+    ]
+    blob = {"data": initramfs(entries)}
+    original = image_contents.image_files
+
+    def fake_image_files(image, on_file=None):
+        if on_file:
+            on_file("usr/lib/modules/6.1/initramfs.img", blob["data"])
+        return (["usr/lib/modules/6.1/initramfs.img"], [])
+
+    image_contents.image_files = fake_image_files
+    try:
+        errors = image_contents.check("fake:latest")
+        tpm_errors = [e for e in errors if "initramfs" in e]
+        assert tpm_errors == [], tpm_errors
+        blob["data"] = initramfs(entries[:-1])
+        errors = image_contents.check("fake:latest")
+        assert any("/run/cryptsetup" in e for e in errors), errors
+    finally:
+        image_contents.image_files = original
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for test in tests:

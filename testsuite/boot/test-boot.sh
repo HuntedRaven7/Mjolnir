@@ -15,9 +15,10 @@ set -euo pipefail
 IMAGE="${1:-localhost/mjolnir:latest}"
 WORK="${RUNNER_TEMP:-/tmp}/mjolnir-boot-test"
 SERIAL="$WORK/serial.log"
-# CI sets this so a missing/provisioning-broken fixture fails the gate instead
-# of silently skipping the Secure Boot and TPM unseal assertions.
-REQUIRE_FIXTURES="${MJOLNIR_REQUIRE_FIXTURES:-0}"
+# Missing Secure Boot fixtures are a failure by default: a silent SKIP makes an
+# unprovisioned gate look green. A developer who intentionally wants the SKIP
+# behaviour can set MJOLNIR_ALLOW_MISSING_FIXTURES=1 for a local run only.
+ALLOW_MISSING_FIXTURES="${MJOLNIR_ALLOW_MISSING_FIXTURES:-0}"
 
 fail() {
   echo "::error::$*" >&2
@@ -460,6 +461,9 @@ secureboot_cases() {
     fi
   done
   if [ "$missing" -ne 0 ]; then
+    if [ "$ALLOW_MISSING_FIXTURES" -ne 1 ]; then
+      fail "missing Secure Boot fixtures in $FIXTURE_DIR (set MJOLNIR_ALLOW_MISSING_FIXTURES=1 only for a local run that wants the SKIP behaviour)"
+    fi
     mkdir -p "$WORK"
     for f in "$SIGNED_LOG" "$UNKNOWN_LOG"; do
       printf 'SKIP: Secure Boot swtpm cases did not run.\nFixture directory: %s\nThe three fixtures are release assets of the image repository; see testsuite/README.md.\n' \
