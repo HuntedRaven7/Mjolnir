@@ -58,6 +58,9 @@ sbom:
     SPDX_NAME=mjolnir
     NAMESPACE="https://github.com/HuntedRaven7/Mjolnir/sbom/$(git rev-parse HEAD)"
     mkdir -p sbom_out
+    # buildstream-sbom finds `bst` on PATH; forward it into the pinned
+    # container where BuildStream actually lives (it is not on the host).
+    export PATH="${PWD}/scripts/sbom-bin:${PATH}"
     just bst show "$ELEMENT" --deps all >/dev/null
     ~/.local/bin/buildstream-sbom "$ELEMENT" \
       --spdx-name "${SPDX_NAME}" \
@@ -65,7 +68,7 @@ sbom:
       --spdx-creator "Tool: buildstream-sbom" \
       --spdx-creator "Organization: Mjolnir" \
       --deps all \
-      --output /src/sbom_out/mjolnir.spdx.json
+      --output sbom_out/mjolnir.spdx.json
     echo "wrote sbom_out/mjolnir.spdx.json"
 
 # Full local build.
