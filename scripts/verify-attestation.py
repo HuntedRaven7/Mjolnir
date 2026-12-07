@@ -82,7 +82,25 @@ def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
     return selected, digest
 
 
-def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str]) -> None:
+def check_ak_inventory(pem: str, args: argparse.Namespace, reasons: list[str]) -> None:
+    """Require the report's AK to be pinned in a verifier inventory directory."""
+    inventory = getattr(args, "ak_inventory", None)
+    if not inventory:
+        return
+    directory = Path(inventory)
+    candidates = sorted(directory.glob("*.pem")) if directory.is_dir() else [directory]
+    candidates = [path for path in candidates if path.is_file()]
+    if not candidates:
+        reasons.append(f"quote.akPublicKeyPem: no AK in inventory {inventory}")
+        return
+    normalize = lambda text: "".join(text.split())
+    pinned = {normalize(path.read_text(encoding="utf-8")) for path in candidates}
+    if normalize(pem) not in pinned:
+        reasons.append("quote.akPublicKeyPem: AK is not pinned in the verifier inventory")
+
+
+def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str],
+                 args: argparse.Namespace) -> None:
     """A tpm2 verdict needs a signed TPM quote bound to the reported PCRs."""
     quote = report.get("quote")
     if not isinstance(quote, dict):
@@ -96,6 +114,7 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
     if any(not isinstance(value, str) for value in (pem, att_b64, sig_b64)):
         reasons.append("quote: fields must be strings")
         return
+    check_ak_inventory(pem, args, reasons)
     if reasons:
         return
     try:
@@ -155,7 +174,7 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     require('pcrValues["11"]', pcr11, reasons)
     require("eventLogHashSha256", event_log, reasons)
     if method == "tpm2":
-        verify_quote(report, pcrs, reasons)
+        verify_quote(report, pcrs, reasons, args)
 
     if args.expect_composefs:
         compare("usrVerityRootHash", args.expect_composefs, composefs, reasons)
@@ -191,6 +210,7 @@ def main() -> int:
     ap.add_argument("--expect-uki-pe")
     ap.add_argument("--expect-image-digest")
     ap.add_argument("--expect-pcr11")
+    ap.add_argument("--ak-inventory", help="directory of pinned AK public keys (.pem)")
     ap.add_argument("--patch-node", help="MjolnirNode to patch with the verdict")
     ap.add_argument("--namespace", default="default")
     ap.add_argument("--kubectl", default="kubectl")

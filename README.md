@@ -47,6 +47,29 @@ Mjolnir follows the seven properties from
 6. **Integrity is mandatory** — bootc's immutable, composefs-backed root.
 7. **Factory reset is built in** — `systemd-factory-reset` with a sealed key.
 
+### Node attestation provisioning
+
+A node cannot publish a verifiable TPM2 quote until an attestation key (AK) is
+provisioned against its TPM. Use `scripts/provision-ak.sh` once per node, with
+root/TPM access, instead of running the `tpm2_*` steps by hand:
+
+```sh
+sudo scripts/provision-ak.sh \
+  --digest sha256:<signed-release-digest> \
+  --cred-dir /run/credentials/@system \
+  --inventory /etc/mjolnir/ak-inventory \
+  --name "$(hostname)"
+```
+
+It rotates the persistent AK at `0x81000002`, writes `mjolnir.ak-public.pem`
+and `mjolnir.image-digest` credentials with `0600`, and records the public key
+in the inventory. Pin that inventory key in the verifier: the report's
+`quote.akPublicKeyPem` is checked against it by
+`scripts/verify-attestation.py --ak-inventory DIR`. No private key leaves the
+TPM and no key material is stored in this repository. See
+[docs/PROVISIONING.md](docs/PROVISIONING.md) for the manual steps and rotation
+guidance.
+
 ## Repository layout
 
 ```text
