@@ -104,8 +104,9 @@ This is a build-time property, not a runtime policy.
   tree: `sh`, `bash`, `dash`, `zsh`, `fish`, `python*`, `perl*`, `ruby`, `node`,
   `php`, `lua`, `awk`, `gawk`, all `openssh` binaries, and any package manager.
 - `tests/test_image_contents.py` re-checks the exported image: it fails on any
-  shell/interpreter path, any `sshd` unit, any unit containing `sh -c`, and on
-  any file with SUID/SGID bits or file capabilities.
+  shell/interpreter path (including under doc/license directories and inside a
+  cpio initramfs found anywhere in the tree), any `sshd` unit, any unit containing
+  `sh -c`, and on any file with SUID/SGID bits or file capabilities.
 - All orchestration logic that would normally be a shell script is a small C
   binary in `src/`. These helpers only exec other binaries and read credentials;
   they do not embed an interpreter.

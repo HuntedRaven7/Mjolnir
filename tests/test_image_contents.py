@@ -75,6 +75,26 @@ def image_files(image: str, on_file=None) -> tuple[list[str], list[tuple[str, in
         sh(PODMAN + ["rm", "-f", name])
 
 
+def check_paths(paths: list[str]) -> list[str]:
+    """Path-name gates, kept pure so blind spots can be tested without an image."""
+    errors: list[str] = []
+    pathset = set(paths)
+    for exact in FORBIDDEN_EXACT:
+        if exact in pathset:
+            errors.append(f"forbidden binary present: /{exact}")
+    for path in paths:
+        # Directory names under docs/licenses are upstream packaging layout,
+        # not interpreters shipped by the image. Content there is still
+        # scanned by interpreter_policy.check_content.
+        if path.startswith(("usr/share/doc/", "usr/share/licenses/")):
+            continue
+        for pattern in FORBIDDEN_PATTERNS:
+            if pattern.search(path):
+                errors.append(f"forbidden path pattern: /{path}")
+                break
+    return errors
+
+
 def check(image: str) -> list[str]:
     import interpreter_policy as policy
 
@@ -83,7 +103,7 @@ def check(image: str) -> list[str]:
 
     def inspect(path: str, blob: bytes) -> None:
         errors.extend(policy.check_content([(path, blob)], allow))
-        if re.fullmatch(r"usr/lib/modules/[^/]+/initramfs\.img", path):
+        if policy.looks_like_initramfs(blob):
             try:
                 members = policy.iter_initramfs_members(blob)
             except (ValueError, ImportError) as exc:
@@ -92,18 +112,8 @@ def check(image: str) -> list[str]:
                 errors.extend(policy.check_initramfs(members))
 
     paths, suid = image_files(image, on_file=inspect)
+    errors.extend(check_paths(paths))
     pathset = set(paths)
-
-    for exact in FORBIDDEN_EXACT:
-        if exact in pathset:
-            errors.append(f"forbidden binary present: /{exact}")
-    for path in paths:
-        if path.startswith(("usr/share/licenses/", "usr/share/doc/")):
-            continue
-        for pattern in FORBIDDEN_PATTERNS:
-            if pattern.search(path):
-                errors.append(f"forbidden path pattern: /{path}")
-                break
     for d in FORBIDDEN_DIRS:
         if any(p == d or p.startswith(d + "/") for p in paths):
             errors.append(f"forbidden directory present: /{d}")

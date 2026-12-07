@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import compression.zstd
+import gzip
+import lzma
 import sys
 from pathlib import Path
 
@@ -70,6 +72,42 @@ def test_no_allowlist_escape_hatch() -> None:
     assert "initramfs" not in policy.SECTIONS
     blob = initramfs([newc("usr/bin/bash", b"\x7fELF", mode=0o100755)])
     assert check(blob)
+
+
+def test_initramfs_discovered_by_content_at_any_path() -> None:
+    blob = initramfs([newc("usr/bin/sh", b"bash", mode=0o120777)])
+    assert policy.looks_like_initramfs(blob)
+    assert any("/usr/bin/sh" in e for e in check(blob))
+
+
+def test_gzip_and_xz_frames_are_walked() -> None:
+    archive = cpio([newc("bin/sh", b"bash", mode=0o120777)])
+    for blob in (gzip.compress(archive), lzma.compress(archive)):
+        assert policy.looks_like_initramfs(blob)
+        assert any("/bin/sh" in e for e in check(blob)), "compressed shell escaped the gate"
+
+
+def test_compressed_non_initramfs_is_not_walked() -> None:
+    blob = compression.zstd.compress(b"an ordinary compressed file" * 8)
+    assert not policy.looks_like_initramfs(blob)
+
+
+def test_non_cpio_frame_fails_loudly() -> None:
+    blob = b"\x00" * 8 + compression.zstd.compress(b"not a cpio archive")
+    try:
+        policy.iter_initramfs_members(blob)
+    except ValueError:
+        return
+    raise AssertionError("compressed non-cpio frame did not raise")
+
+
+def test_doc_and_license_shebang_is_not_exempt() -> None:
+    files = [
+        ("usr/share/doc/pkg/start", b"#!/bin/sh\necho hi\n"),
+        ("usr/share/licenses/pkg/lint", b"#!/usr/bin/perl\nprint 1;\n"),
+    ]
+    errors = policy.check_content(files, policy.load_allowlist())
+    assert len(errors) == 2, errors
 
 
 def test_malformed_initramfs_fails_loudly() -> None:

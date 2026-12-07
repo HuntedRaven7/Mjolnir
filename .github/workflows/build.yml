@@ -29,18 +29,7 @@ jobs:
           go-version: '1.24'
           cache: false
       - name: Static checks
-        run: |
-          python3 tests/test_units.py
-          python3 tests/test_member_id.py
-          python3 tests/test_diagnostics.py
-          python3 tests/test_state_reset.py
-          python3 tests/test_attestation_verifier.py
-          python3 tests/test_fleet_varlink.py
-          python3 tests/test_fleet_runner.py
-          python3 tests/test_initramfs_policy.py
-          python3 tests/test_initramfs_sanitizer.py
-          python3 tests/test_secureboot_fixtures.py
-          python3 tests/test_ci_secureboot_keys.py
+        run: just test-static
       # Checks the pinned FSDK config script, not the built kernel. VXLAN is an
       # accepted gap: Cilium asks for tunnel-protocol=vxlan but FSDK's config
       # does not enable it yet. The boot test must cover the loaded modules.
