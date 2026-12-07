@@ -21,7 +21,8 @@ The published fixtures and their stable URLs are documented in
 - **Release (non-PR CI):** `scripts/ci-secureboot-keys.sh` writes the real
   DB/VENDOR keys from CI secrets here and fails the build when any secret is
   missing. Never commit private keys — `*.key`, `*.crt` (except this README)
-  are gitignored.
+  are gitignored. Secret names, formats and rotation are documented in
+  [docs/SECURITY.md](../../docs/SECURITY.md#release-secure-boot-secrets).
 
 The `uki/boot-keys.bst` and `uki/mjolnir-uki.bst` elements are signing-only and
 must never be added to a runtime stack: their BST artifacts contain key material.

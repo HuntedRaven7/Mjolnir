@@ -49,6 +49,13 @@ def main() -> int:
             if f"${{{{ secrets.{name} }}}}" not in step:
                 errors.append(f"release key step does not read {name}")
 
+    security = (ROOT / "docs" / "SECURITY.md").read_text()
+    for name in NAMES:
+        if name not in security:
+            errors.append(f"docs/SECURITY.md does not document {name}")
+    if "Rotate the DB and VENDOR pairs together" not in security:
+        errors.append("docs/SECURITY.md does not document key rotation")
+
     with tempfile.TemporaryDirectory() as tmp:
         tmpdir = Path(tmp)
         key, crt = key_pair(tmpdir)
@@ -68,6 +75,42 @@ def main() -> int:
             result = run(tmpdir / f"missing-{name}", **missing)
             if result.returncode == 0 or "missing CI secret" not in result.stderr:
                 errors.append(f"missing {name} did not fail closed")
+
+        # The preflight names every absent secret in one pass, not just the first.
+        result = run(tmpdir / "missing-all", **{name: "" for name in NAMES})
+        if result.returncode == 0 or not all(name in result.stderr for name in NAMES):
+            errors.append("preflight did not name all four missing secrets")
+
+        # Present but malformed or mismatched material must fail closed too.
+        other_dir = tmpdir / "other"
+        other_dir.mkdir()
+        other_key, _ = key_pair(other_dir)
+        mismatched = dict(good)
+        mismatched["MJOLNIR_VENDOR_KEY"] = other_key
+        result = run(tmpdir / "mismatched", **mismatched)
+        if result.returncode == 0 or "does not match" not in result.stderr:
+            errors.append("mismatched key and certificate were accepted")
+
+        malformed = dict(good)
+        malformed["MJOLNIR_DB_KEY"] = "not a private key"
+        result = run(tmpdir / "malformed", **malformed)
+        if result.returncode == 0 or "not a valid PEM private key" not in result.stderr:
+            errors.append("malformed private key was accepted")
+
+        small_dir = tmpdir / "small"
+        small_dir.mkdir()
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:1024", "-nodes",
+             "-keyout", str(small_dir / "key.pem"), "-out",
+             str(small_dir / "crt.pem"), "-days", "1", "-subj", "/CN=Small"],
+            check=True, capture_output=True,
+        )
+        undersized = dict(good)
+        undersized["MJOLNIR_DB_KEY"] = (small_dir / "key.pem").read_text()
+        undersized["MJOLNIR_DB_CRT"] = (small_dir / "crt.pem").read_text()
+        result = run(tmpdir / "undersized", **undersized)
+        if result.returncode == 0 or "at least 2048 bits" not in result.stderr:
+            errors.append("undersized key was accepted")
 
         bad = dict(good)
         bad["MJOLNIR_DB_CRT"] = "not a certificate"

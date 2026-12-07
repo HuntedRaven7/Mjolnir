@@ -103,6 +103,16 @@ def main() -> int:
         if mod.verify(full, ARGS):
             errors.append("complete report did not verify")
 
+        # The compiled emitter selects exactly these 13 SHA-256 PCRs (mask
+        # 0xBF, 0xFA). The verifier must bind a quote over that full selection.
+        full_pcrs = {str(i): f"{i:02x}" * 64
+                     for i in (0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15)}
+        full_blob, _ = attestation(full_pcrs)
+        full_quote = make_quote(directory, "full", full_blob)
+        if mod.verify({**BASE, "pcrValues": full_pcrs,
+                       "quote": full_quote}, ARGS):
+            errors.append("quote over the emitter's PCR selection did not verify")
+
         bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
         bad_sig[0] ^= 1
         if not mod.verify(dict(full, quote={**quote,

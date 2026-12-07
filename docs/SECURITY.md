@@ -65,6 +65,31 @@ Mjolnir builds a **signed, sealed Unified Kernel Image (UKI)** using
   Signing elements are never in a runtime stack, because their BST artifacts
   contain key material.
 
+### Release Secure Boot secrets
+
+Release-candidate builds (pushes to `testing`, never pull requests) need four
+repository Actions secrets. Their values are never stored in the repository:
+GitHub injects them into the **"Install release Secure Boot keys"** step in
+`.github/workflows/build.yml`, which calls `scripts/ci-secureboot-keys.sh`.
+That script is the fail-closed preflight: it checks all four before writing
+anything, validates PEM format and key/certificate pairing, and exits with the
+names of every missing secret. Its output files are consumed only by the
+signing-only `uki/boot-keys.bst` and `uki/mjolnir-uki.bst` elements.
+
+| Secret | Written as | Required format |
+| --- | --- | --- |
+| `MJOLNIR_DB_KEY` | `files/boot-keys/DB.key` | PEM RSA private key (PKCS#1 or PKCS#8), at least 2048 bits; must match `MJOLNIR_DB_CRT` |
+| `MJOLNIR_DB_CRT` | `files/boot-keys/DB.crt` | PEM X.509 certificate for the DB key |
+| `MJOLNIR_VENDOR_KEY` | `files/boot-keys/VENDOR.key` | PEM RSA private key; must match `MJOLNIR_VENDOR_CRT` |
+| `MJOLNIR_VENDOR_CRT` | `files/boot-keys/VENDOR.crt` | PEM X.509 certificate for the vendor key |
+
+Rotate the DB and VENDOR pairs together: generate new keys, update all four
+secrets in one change, rebuild and re-sign the UKI, and re-enroll the new DB
+and vendor certificates in firmware before retiring the old pair. A partial
+rotation cannot produce a verifiable image. Enrollment on real hardware stays
+manual and out of band. Pull-request and local builds do not read these secrets;
+they use throwaway keys from `scripts/gen-dev-keys.sh`.
+
 ### Debug UKI
 
 A second UKI is built from the same rootfs and therefore pins the same verified
@@ -111,13 +136,18 @@ that is deliberately an out-of-band, physically local step.
   CRD compatibility
 - boot ID and machine ID
 
-**This is evidence, not a hardware-backed proof.** The node still does not
-generate a `TPM2_Quote`; it has no provisioned AK. A report in `tpm2` mode
-therefore cannot produce `verified: true` until the node emits a quote. The
-verifier validates the quote signature against the AK and binds its PCR digest
-to the reported PCR values. No TPM is required — the report falls back to
-software mode, which the verifier treats as unattested. No shell or interpreter
-is used in the image.
+**This is a hardware-backed proof when an attestation key (AK) is provisioned.**
+`mjolnir-fleet` emits a `TPM2_Quote` from the compiled helper using the tpm2-tss
+libraries already in the image, an attestation key provisioned off-node into a
+TPM persistent handle and its public key from the
+`mjolnir.ak-public.pem` credential (see `docs/PROVISIONING.md`). The quote covers
+the SHA-256 PCR selection reported in `pcrValues` plus a fresh nonce; the helper
+publishes the AK public key as PEM, the marshalled `TPMS_ATTEST` and the raw
+signature as base64. The verifier checks the signature against that AK and
+binds the quote's PCR digest to the reported PCR values. Without the
+provisioned AK or a working TPM, no quote is emitted and the report cannot reach
+`verified: true`; software mode stays unattested. No shell or interpreter is
+used in the image.
 
 ### Verifying a report
 

@@ -61,6 +61,34 @@ it. No unit imports it, no journald drop-in sets `ForwardToSocket=`, and no code
 uses the value. Journald forwarding is not enabled; the file is available only
 to provisioning tooling outside the image.
 
+### TPM2 attestation key (AK)
+
+Node-side `TPM2_Quote` emission needs an attestation key inside the target
+node's TPM. The image carries no key material and no provisioning tools, so the
+AK is created off-node, on a provisioning host with direct access to that
+node's TPM:
+
+```sh
+# One-time, against the target node's TPM, using the owner hierarchy.
+tpm2_createprimary -C o -c primary.ctx
+tpm2_createak -C primary.ctx -c ak.ctx -u ak-public.pem -n ak.name \
+  -G rsa -g sha256 -s rsassa -f pem
+tpm2_evictcontrol -C o -c ak.ctx 0x81000002
+```
+
+Copy `ak-public.pem` into the provisioning credential directory as
+`mjolnir.ak-public.pem` (0600); the node uses it only to populate the
+attestation report. `0x81000002` is the persistent handle the compiled
+`mjolnir-fleet` helper uses; it is a TPM object handle, not a device path. The
+AK private key never leaves the TPM. Record `ak-public.pem` in the verifier's
+inventory first, then delete `primary.ctx`, `ak.ctx` and `ak-public.pem` from
+the provisioning host. Pin the report's `akPublicKeyPem` to that recorded key —
+the verifier otherwise trusts the public key carried in the report. Rotate by
+evicting the old handle and repeating the steps; reports signed by the old AK
+stop verifying once its public key leaves the inventory. A node without the
+persistent AK or its public key credential still publishes PCR evidence but no
+quote, so it cannot reach `verified: true`.
+
 ## Required credentials
 
 | Name | Used by | Meaning |
@@ -75,6 +103,7 @@ to provisioning tooling outside the image.
 | `journal.forward_to_socket` | journald | optional socket address for off-node journal export |
 | `mjolnir.boot-report` | boot report | opt-in: print `bootc status` JSON on the serial console |
 | `mjolnir.image-digest` | attestation | image digest (`sha256:<64 hex>`) from the signed release manifest; required for `verified: true` |
+| `mjolnir.ak-public.pem` | attestation | PEM public key of the off-node provisioned AK; required for a `TPM2_Quote` |
 | `registry-user`, `registry-token` | provisioning | optional GHCR credentials for the image pull |
 | `etcd-snapshot-url`, `etcd-snapshot-token` | etcd snapshot | HTTPS destination and bearer token for off-node snapshots |
 | `reset-confirm`, `reset-lone-cp` | reset services | TPM2-sealed confirmations, created off-node as `.cred` files |
