@@ -564,6 +564,48 @@
       "interpreter": "/bin/sh",
       "reason": "Upstream license-check helper in FSDK docs; /bin/sh is removed from the image so it cannot execute. Content is scanned, exception is explicit.",
       "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/nftables/examples/ct_helpers.nft",
+      "interpreter": "/usr/sbin/nft",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/nftables/examples/load_balancing.nft",
+      "interpreter": "/usr/sbin/nft",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/nftables/examples/secmark.nft",
+      "interpreter": "/usr/sbin/nft",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/nftables/examples/sets_and_maps.nft",
+      "interpreter": "/usr/sbin/nft",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/util-linux/getopt-example.bash",
+      "interpreter": "/bin/bash",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/doc/util-linux/getopt-example.tcsh",
+      "interpreter": "/bin/tcsh",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
+    },
+    {
+      "path": "usr/share/licenses/freedesktop-sdk/openssl/util/perl/OpenSSL/copyright.pm",
+      "interpreter": "/usr/bin/env perl",
+      "reason": "Upstream documentation/license example shipped by FSDK; the interpreter is removed by elements/oci/rootfs.bst so it cannot execute. Content is scanned; exception is explicit.",
+      "ref": "#94"
     }
   ],
   "content_elf": [],
