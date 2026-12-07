@@ -131,10 +131,11 @@ pull() {
     echo "==> No usable cache at ${REF}; starting cold"
 }
 
-# latest is written on every run, success or failure, so a failed build still
-# warms the next one. The graph key is written only when the caller passes one
-# (CI passes it only on success), so a partial cache never claims to be the
-# complete one for a graph.
+# latest is written on every trusted run, success or failure, so a failed
+# trusted build still warms the next one. Callers must not push from PR runs:
+# that would replace the shared tag restored by later runs. The graph key is
+# written only when the caller passes one (CI passes it only on success), so a
+# partial cache never claims to be the complete one for a graph.
 push() {
     require_ref
     require_tools oras tar zstd
