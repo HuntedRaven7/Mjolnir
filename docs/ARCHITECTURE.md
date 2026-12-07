@@ -32,7 +32,7 @@ freedesktop-sdk (junction, pinned)
         ├── net/primary.bst     systemd-networkd, resolved
         ├── mgmt/varlink.bst    varlink-httpd (Rust), credstore integration
         ├── k8s/runtime.bst     kubeadm, kubelet, kubectl, crictl, containerd, runc, CNI
-        │   └── k8s/helpers.bst mjolnir-init, mjolnir-join, mjolnir-wifi (Rust)
+        │   └── mgmt/helpers.bst mjolnir-init, mjolnir-join, mjolnir-wifi (C)
         ├── k8s/manifests.bst   Cilium, KubeStellar core, KubeStellar Console (pinned digests)
         └── oci/mjolnir.bst     final bootc OCI image + labels
 ```
@@ -107,7 +107,7 @@ This is a build-time property, not a runtime policy.
   shell/interpreter path (including under doc/license directories and inside a
   cpio initramfs found anywhere in the tree), any `sshd` unit, any unit containing
   `sh -c`, and on any file with SUID/SGID bits or file capabilities.
-- All orchestration logic that would normally be a shell script is a small Rust
+- All orchestration logic that would normally be a shell script is a small C
   binary in `src/`. These helpers only exec other binaries and read credentials;
   they do not embed an interpreter.
 - Compiled utilities required by kubeadm (`cp`, `mount`, `losetup`) are kept —

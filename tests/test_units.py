@@ -45,6 +45,11 @@ def main() -> int:
                 units.append((str(unit.relative_to(ROOT)), unit.read_text()))
     errors.extend(policy.check_units(units, allow))
 
+    # A shell in any Exec* directive must fail, not just ExecStart*.
+    synthetic = "[Service]\nExecStop=/bin/sh -c 'rm -rf /data'\n"
+    if not policy.check_units([("synthetic.service", synthetic)], policy.Allowlist()):
+        errors.append("check_units missed a shell in ExecStop")
+
     sysusers = ROOT / "files/config/sysusers.d/mjolnir.conf"
     errors.extend(policy.check_login_shells(
         sysusers.read_text() if sysusers.is_file() else "", allow
@@ -63,6 +68,15 @@ def main() -> int:
     if "/run/credentials/@system/mjolnir.boot-report" not in report_text:
         errors.append("mjolnir-boot-report.service: missing dotted boot-report credential gate")
 
+    # mjolnir-wifi.service is enabled by 80-mjolnir.preset. A unit with no
+    # [Install] section is "static": systemctl preset cannot enable it, so the
+    # WiFi credential provisioning never runs. Guard the enablement contract.
+    wifi = ROOT / "files/config/systemd/mjolnir-wifi.service"
+    wifi_text = wifi.read_text() if wifi.is_file() else ""
+    if not re.search(r"^\[Install\]\s*$", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: missing [Install] section (preset cannot enable it)")
+    elif not re.search(r"^WantedBy=\S+", wifi_text, re.MULTILINE):
+        errors.append("mjolnir-wifi.service: [Install] has no WantedBy= target")
     # Secure Boot serial needles are an external contract: Gram greps for the
     # exact strings. Check the units, the drop-in that fires on a cryptsetup
     # failure, and the boot assertions that consume them.
