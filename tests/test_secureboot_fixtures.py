@@ -7,8 +7,10 @@ The fixtures themselves are generated and verified in CI.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,12 +19,58 @@ BASE_URL = ("https://github.com/HuntedRaven7/Mjolnir/releases/download/"
 ASSETS = ("OVMF_VARS.enrolled.fd", "uki-signed.efi", "uki-unknown.efi")
 
 
+def _missing_fixture_gate_errors() -> list[str]:
+    """Run the harness's real missing-fixture branch with empty fixtures."""
+    lines = read("testsuite/boot/test-boot.sh").splitlines()
+    start = next(i for i, line in enumerate(lines)
+                 if line.startswith("secureboot_cases() {"))
+    end = next(i for i, line in enumerate(lines) if i > start and line == "}")
+    config = next(i for i, line in enumerate(lines)
+                  if line.startswith("FIXTURE_DIR="))
+    need_line = next(i for i, line in enumerate(lines)
+                     if line.startswith("need()"))
+    snippet = "\n".join(
+        lines[:need_line + 1] + lines[config:config + 6] + lines[start:end + 1]
+        + ["secureboot_cases"]
+    )
+    errors: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {
+            **os.environ,
+            "RUNNER_TEMP": tmp,
+            "FIXTURE_DIR": f"{tmp}/fixtures",
+            "SIGNED_LOG": f"{tmp}/signed.log",
+            "UNKNOWN_LOG": f"{tmp}/unknown.log",
+        }
+        env.pop("MJOLNIR_ALLOW_MISSING_FIXTURES", None)
+        strict = subprocess.run(
+            ["bash", "-c", snippet], env=env, capture_output=True, text=True
+        )
+        if strict.returncode == 0:
+            errors.append("missing fixtures did not fail the harness by default")
+        if "missing Secure Boot fixtures" not in strict.stderr:
+            errors.append("strict failure did not name the missing fixtures")
+        if Path(env["SIGNED_LOG"]).exists():
+            errors.append("strict failure still wrote a SKIP log")
+        env["MJOLNIR_ALLOW_MISSING_FIXTURES"] = "1"
+        skipped = subprocess.run(
+            ["bash", "-c", snippet], env=env, capture_output=True, text=True
+        )
+        if skipped.returncode != 0:
+            errors.append(f"opt-out exit {skipped.returncode}: {skipped.stderr}")
+        signed_log = Path(env["SIGNED_LOG"])
+        if not signed_log.exists() or "SKIP:" not in signed_log.read_text():
+            errors.append("opt-out did not write SKIP logs")
+    return errors
+
+
 def read(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
 def main() -> int:
     errors: list[str] = []
+    errors.extend(_missing_fixture_gate_errors())
 
     versions = read("include/versions.yml")
     if not re.search(r'virt-firmware-version:\s*"[0-9.]+"', versions):
@@ -80,6 +128,13 @@ def main() -> int:
         errors.append("case UKI install must overwrite Linux UKIs recursively")
     if "efi %s" not in boot:
         errors.append("case loader entry must point at the overwritten UKI")
+    readme = read("testsuite/README.md")
+    if "MJOLNIR_ALLOW_MISSING_FIXTURES=1" not in readme:
+        errors.append("testsuite README does not document the missing-fixture opt-out")
+    if "MJOLNIR_ALLOW_MISSING_FIXTURES" in read(
+        ".github/workflows/build.yml"
+    ):
+        errors.append("CI must not opt out of the strict fixture gate")
 
     # ci-secureboot-keys.sh writes real keys into files/boot-keys/ on release
     # runners, so a directory glob flags untracked CI workspace files. Only
