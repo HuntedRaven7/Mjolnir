@@ -3,10 +3,10 @@ description: |
   SIGNING-ONLY. Imports Secure Boot and PCR signing keys into the build
   sandbox. If no keys are supplied in files/boot-keys (dev/CI), throwaway keys
   are generated with openssl so the image is still signed and bootable in a VM.
-  Release builds write real keys to files/boot-keys from CI secrets before
-  building. PCR.key signs the PCR 11 policy embedded in the UKI; PCR.pub is the
-  matching public key and is the only PCR material published in the runtime
-  image.
+  Release builds write real DB/VENDOR keys to files/boot-keys from CI secrets
+  before building; the CI step fails closed when they are absent. PCR.key signs
+  the PCR 11 policy embedded in the UKI; PCR.pub is the matching public key and
+  is the only PCR material published in the runtime image.
 
   DB/VENDOR sign the default UKI and systemd-boot. DEBUG is a separate key
   pair for the opt-in debug UKI and for the published unknown-key fixture.

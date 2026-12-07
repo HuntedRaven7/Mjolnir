@@ -5,10 +5,9 @@
 //   - SHA-256 PCR values from sysfs (when a TPM is present)
 //   - SHA-256 hash of the binary TCG event log
 //   - UKI PE hash, boot ID, machine ID and the verity root hash from the cmdline
+//   - a TPM2_Quote over those PCRs, signed by the provisioned AK (attest-tpm.c)
 //
-// Full TPM2_Quote with a provisioned AK is intentionally deferred: it needs a
-// verifier-side trust store. This report is evidence, not a hardware proof; the
-// fleet controller decides `verified`.
+// The verifier decides `verified`; without a usable AK no quote is published.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -58,7 +57,9 @@ static char *sha256_file(const char *path) {
     return out;
 }
 
-static const int PCRS[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15};
+const int mjolnir_pcr_indices[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15};
+const size_t mjolnir_pcr_count =
+    sizeof(mjolnir_pcr_indices) / sizeof(mjolnir_pcr_indices[0]);
 
 json_object *mjolnir_attestation(void) {
     json_object *root = json_object_new_object();
@@ -72,15 +73,26 @@ json_object *mjolnir_attestation(void) {
     json_object_object_add(root, "bootId", json_object_new_string(boot ? boot : ""));
     json_object_object_add(root, "machineId", json_object_new_string(mid ? mid : ""));
 
+    // Provisioned from the signed release manifest, never invented on the node.
+    // The verifier compares this evidence with its pinned image digest.
+    char *digest = slurp("/run/credentials/@system/mjolnir.image-digest", 128);
+    if (digest) {
+        size_t n = strlen(digest);
+        while (n && (digest[n-1] == '\n' || digest[n-1] == '\r')) digest[--n] = '\0';
+        json_object_object_add(root, "imageDigest", json_object_new_string(digest));
+        free(digest);
+    }
+
     if (have_tpm) {
         json_object *pcrs = json_object_new_object();
-        for (size_t i = 0; i < sizeof(PCRS)/sizeof(PCRS[0]); i++) {
+        for (size_t i = 0; i < mjolnir_pcr_count; i++) {
             char path[160];
-            snprintf(path, sizeof(path), "/sys/class/tpm/tpm0/pcr-sha256/%d", PCRS[i]);
+            snprintf(path, sizeof(path), "/sys/class/tpm/tpm0/pcr-sha256/%d",
+                     mjolnir_pcr_indices[i]);
             char *v = slurp(path, 128);
             if (v) { size_t n = strlen(v); while (n && (v[n-1]=='\n'||v[n-1]=='\r')) v[--n] = '\0'; }
             char key[16];
-            snprintf(key, sizeof(key), "%d", PCRS[i]);
+            snprintf(key, sizeof(key), "%d", mjolnir_pcr_indices[i]);
             json_object_object_add(pcrs, key, json_object_new_string(v ? v : ""));
             free(v);
         }
@@ -91,6 +103,9 @@ json_object *mjolnir_attestation(void) {
         json_object_object_add(root, "eventLogHashSha256",
                                json_object_new_string(loghash ? loghash : ""));
         free(loghash);
+
+        /* Hardware-backed quote; absent when no AK is provisioned. */
+        mjolnir_add_tpm_quote(root);
     }
 
     // UKI PE hash and verity root hash from the booted system.

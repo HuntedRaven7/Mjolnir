@@ -9,6 +9,7 @@ build-depends:
 - freedesktop-sdk.bst:components/gcc.bst
 - freedesktop-sdk.bst:components/json-c.bst
 - freedesktop-sdk.bst:components/systemd.bst
+- freedesktop-sdk.bst:components/tpm2-tss.bst
 - filename: plugins/console/fleet-src.bst
   config:
     location: /src

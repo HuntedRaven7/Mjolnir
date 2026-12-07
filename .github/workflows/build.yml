@@ -99,6 +99,15 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
         run: just cache-pull
 
+      - name: Install release Secure Boot keys
+        if: github.event_name != 'pull_request'
+        env:
+          MJOLNIR_DB_KEY: ${{ secrets.MJOLNIR_DB_KEY }}
+          MJOLNIR_DB_CRT: ${{ secrets.MJOLNIR_DB_CRT }}
+          MJOLNIR_VENDOR_KEY: ${{ secrets.MJOLNIR_VENDOR_KEY }}
+          MJOLNIR_VENDOR_CRT: ${{ secrets.MJOLNIR_VENDOR_CRT }}
+        run: bash scripts/ci-secureboot-keys.sh
+
       - name: Build and export image
         id: build-image
         run: |

@@ -3,8 +3,9 @@
 
 The node only publishes evidence. This tool is the verifier side: it compares
 the report with values from the release (composefs digest, UKI PE hash, image
-digest, PCR 11) and can write the resulting `verified` field back to a
-MjolnirNode's status when run by a fleet controller.
+digest, PCR 11) and, for a tpm2 report, verifies the TPM quote signature against
+the AK and binds it to the reported PCR values. It can write the resulting
+`verified` field back to a MjolnirNode's status when run by a fleet controller.
 
 Example:
   python3 scripts/verify-attestation.py --report report.json \
@@ -15,10 +16,15 @@ Example:
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 from typing import Any
 
 # "none" is the verifier's display fallback for a report with no method and a
@@ -37,6 +43,92 @@ def compare(label: str, expected: str, actual: Any, reasons: list[str]) -> None:
 def require(label: str, actual: Any, reasons: list[str]) -> None:
     if not isinstance(actual, str) or not actual.strip():
         reasons.append(f"{label}: missing evidence")
+
+
+def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
+    """Read the PCR selection and digest from a marshalled TPMS_ATTEST QUOTE."""
+    offset = 0
+
+    def take(size: int) -> bytes:
+        nonlocal offset
+        if size < 0 or offset + size > len(att):
+            raise ValueError("truncated attestation")
+        part = att[offset:offset + size]
+        offset += size
+        return part
+
+    def uint(size: int) -> int:
+        return int.from_bytes(take(size), "big")
+
+    def tpm2b() -> bytes:
+        return take(uint(2))
+
+    if tpm2b() != b"\xffTCG" or uint(2) != 0x8018:
+        raise ValueError("not a TPM2_SHA256 QUOTE attestation")
+    tpm2b()  # qualifiedSigner
+    tpm2b()  # extraData
+    uint(8)  # clock
+    uint(4)  # resetCount
+    uint(4)  # restartCount
+    take(1)  # safe
+    uint(8)  # firmwareVersion
+    if uint(4) != 1 or uint(2) != 0x000B:
+        raise ValueError("expected a single SHA256 PCR selection")
+    select = take(take(1)[0])
+    digest = tpm2b()
+    if offset != len(att):
+        raise ValueError("trailing attestation data")
+    selected = {i for i in range(len(select) * 8) if select[i // 8] & (1 << (i % 8))}
+    return selected, digest
+
+
+def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str]) -> None:
+    """A tpm2 verdict needs a signed TPM quote bound to the reported PCRs."""
+    quote = report.get("quote")
+    if not isinstance(quote, dict):
+        reasons.append("quote: missing TPM2 quote evidence")
+        return
+    pem, att_b64 = quote.get("akPublicKeyPem"), quote.get("attestationBase64")
+    sig_b64 = quote.get("signatureBase64")
+    for label, value in (("akPublicKeyPem", pem), ("attestationBase64", att_b64),
+                         ("signatureBase64", sig_b64)):
+        require(f"quote.{label}", value, reasons)
+    if any(not isinstance(value, str) for value in (pem, att_b64, sig_b64)):
+        reasons.append("quote: fields must be strings")
+        return
+    if reasons:
+        return
+    try:
+        att = base64.b64decode(att_b64, validate=True)
+        sig = base64.b64decode(sig_b64, validate=True)
+        selected, digest = parse_quote_attestation(att)
+        indices = {int(k) for k in pcrs if k.isdigit()}
+        values = b"".join(bytes.fromhex(pcrs[str(i)]) for i in sorted(indices))
+    except (binascii.Error, TypeError, ValueError) as exc:
+        reasons.append(f"quote: invalid evidence ({exc})")
+        return
+
+    if selected != indices:
+        reasons.append("quote: PCR selection does not match the report")
+    if hashlib.sha256(values).digest() != digest:
+        reasons.append("quote: PCR digest does not match the reported PCR values")
+
+    openssl = shutil.which("openssl")
+    if not openssl:
+        reasons.append("quote: openssl not available for AK signature verification")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        (directory / "ak.pem").write_text(pem, encoding="utf-8")
+        (directory / "quote.bin").write_bytes(att)
+        (directory / "sig.bin").write_bytes(sig)
+        result = subprocess.run(
+            [openssl, "dgst", "-sha256", "-verify", str(directory / "ak.pem"),
+             "-signature", str(directory / "sig.bin"), str(directory / "quote.bin")],
+            capture_output=True, text=True,
+        )
+    if result.returncode != 0:
+        reasons.append("quote: signature did not verify against the AK")
 
 
 def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
@@ -62,6 +154,8 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     require("imageDigest", image_digest, reasons)
     require('pcrValues["11"]', pcr11, reasons)
     require("eventLogHashSha256", event_log, reasons)
+    if method == "tpm2":
+        verify_quote(report, pcrs, reasons)
 
     if args.expect_composefs:
         compare("usrVerityRootHash", args.expect_composefs, composefs, reasons)
@@ -97,7 +191,6 @@ def main() -> int:
     ap.add_argument("--expect-uki-pe")
     ap.add_argument("--expect-image-digest")
     ap.add_argument("--expect-pcr11")
-    ap.add_argument("--require-event-log", action="store_true")
     ap.add_argument("--patch-node", help="MjolnirNode to patch with the verdict")
     ap.add_argument("--namespace", default="default")
     ap.add_argument("--kubectl", default="kubectl")

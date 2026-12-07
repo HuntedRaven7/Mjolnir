@@ -181,7 +181,7 @@ a Varlink interface.
 | 1 | No Shell + No SSH + No Language Interpreters | Build-time deny-list + CI assertion |
 | 2 | Signed Images Only | cosign keyless signature + bootc signature policy |
 | 3 | W^X | read-only `/usr`, `noexec` writable mounts |
-| 4 | Everything Measured | signed UKI (PCR 11), composefs digest pinned in `.cmdline`, TPM PCR evidence; full `TPM2_Quote` attestation is future work |
+| 4 | Everything Measured | signed UKI (PCR 11), composefs digest pinned in `.cmdline`, TPM PCR evidence, `TPM2_Quote` signed by a provisioned AK |
 | 5 | No SUID/SGID or File Capabilities | stripped at build time; capabilities via units |
 | 6 | Integrity Is Mandatory | signed UKI + composefs verity seal (no externally supplied kargs), pinned image digests, no mutable fetches |
 | 7 | Factory Reset Is Built In | Scoped `mjolnir-helper reset` with sealed credentials, snapshot/member gates and `systemd-factory-reset` for full resets |
@@ -226,13 +226,16 @@ dnf/Containerfile-specific ones (`setup-runner` with dnf, `dnf-cache`,
 - `quality.yml` (reproducibility, BST-native SBOM) has not yet gone green. The
   golden image diff now runs in `build.yml` on pushes to `testing` instead of
   on PRs.
-- Full remote attestation (reports/ledger, `TPM2_Quote`) is out of scope. The
-  signed UKI gives a stable PCR 11 measurement and the composefs digest is
-  pinned inside the signed `.cmdline`; `mjolnir-fleet status` reports both as
-  evidence. `scripts/verify-attestation.py` is the verifier-side component: it
-  compares a report with the pinned release values and can set
-  `attestation.verified` on a MjolnirNode. A running fleet controller still has
-  to invoke it and supply the expected digests/PCR value.
+- `TPM2_Quote` emission lives in the compiled `mjolnir-fleet` helper. The AK is
+  provisioned off-node into TPM persistent handle `0x81000002`, and its public
+  key arrives as the `mjolnir.ak-public.pem` credential. The helper signs the
+  reported PCR selection. The signed UKI gives a stable PCR 11 measurement and
+  the composefs digest is pinned inside the signed `.cmdline`;
+  `mjolnir-fleet status` reports both as evidence.
+  `scripts/verify-attestation.py` is the verifier-side component: it compares a report with the pinned release values, requires a signed quote for
+  a `tpm2` report, and can set `attestation.verified` on a MjolnirNode. Without
+  a quote it fails closed. A running fleet controller still has to invoke it and
+  supply the expected digests/PCR value.
 - Cilium and KubeStellar image digests must be refreshed when versions are bumped.
 - BPF options are checked statically against the pinned FSDK config script by
   `tests/test_kernel_config.py`. VXLAN is a known gap: Cilium uses

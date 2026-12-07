@@ -18,6 +18,7 @@ PSK = re.compile(r"^[0-9a-fA-F]{64}$")
 CA_HASH = re.compile(r"^sha256:[0-9a-fA-F]{32,}$")
 ENDPOINT = re.compile(r"^[^:\s]+:\d{1,5}$")
 JOURNAL_SOCKET = re.compile(r"^\S{1,255}$")
+IMAGE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def write_secret(directory: Path, name: str, value: str) -> None:
@@ -44,6 +45,8 @@ def main() -> int:
     ap.add_argument("--registry-token")
     ap.add_argument("--snapshot-url", help="https destination for etcd snapshots")
     ap.add_argument("--snapshot-token", help="bearer token for the snapshot destination")
+    ap.add_argument("--image-digest",
+                    help="attested image digest (sha256:<64 hex>) from the signed release manifest")
     args = ap.parse_args()
 
     errors: list[str] = []
@@ -73,6 +76,8 @@ def main() -> int:
         errors.append("--snapshot-url must be an https URL")
     if args.snapshot_token and not args.snapshot_url:
         errors.append("--snapshot-token is required with --snapshot-url")
+    if args.image_digest and not IMAGE_DIGEST.fullmatch(args.image_digest):
+        errors.append("--image-digest must be sha256:<64 hex>")
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
@@ -95,6 +100,7 @@ def main() -> int:
     write_secret(args.out, "registry-token", args.registry_token)
     write_secret(args.out, "etcd-snapshot-url", args.snapshot_url)
     write_secret(args.out, "etcd-snapshot-token", args.snapshot_token)
+    write_secret(args.out, "mjolnir.image-digest", args.image_digest)
     if args.tls_ca:
         (args.out / "varlink-httpd.tls.trust").write_bytes(args.tls_ca.read_bytes())
         (args.out / "varlink-httpd.tls.trust").chmod(stat.S_IRUSR)
