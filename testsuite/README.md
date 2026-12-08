@@ -84,9 +84,11 @@ log both before and after switch-root.
 The three fixtures are generated from the same signing artifacts as the image
 under test by `just fixtures` (CI runs this before the boot test). Their PCR
 signature and measured kernel/initrd/cmdline therefore belong to this build.
-The harness reads them from `FIXTURE_DIR`, which defaults to `fixtures-out/` in
-the repository root. The published release assets are for the downstream Gram
-harness, not for this gate:
+The harness reads them from `FIXTURE_DIR`. CI sets that variable to
+`fixtures-out/`, where `just fixtures` writes the files. For a local run, export
+`FIXTURE_DIR=$PWD/fixtures-out`; otherwise the harness looks in
+`${RUNNER_TEMP:-/tmp}/mjolnir-secureboot-fixtures`. The published release assets
+are for the downstream Gram harness, not for this gate:
 
 | File | Meaning |
 | --- | --- |
@@ -98,9 +100,9 @@ Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
 `UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
 `GRACE_SECONDS`, and the needle overrides `UNLOCK_NEEDLE`, `ENROLL_NEEDLE`,
 `ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. Missing fixtures are
-an error by default: `just boot-test` and the `image` CI job both fail loudly if
-`FIXTURE_DIR` does not hold the three release assets. For a local run that
-intentionally wants the SKIP logs instead, set
+an error by default: `just boot-test` and the `image` CI job fail if
+`FIXTURE_DIR` does not hold the three generated files. For a local run that
+intentionally wants the SKIP logs, set
 `MJOLNIR_ALLOW_MISSING_FIXTURES=1 just boot-test`; CI never sets that opt-out.
 The static checks in `tests/test_units.py` still run on every PR regardless.
 Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.

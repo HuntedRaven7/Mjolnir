@@ -29,13 +29,15 @@ FORBIDDEN_PATTERNS = [
     re.compile(r"(^|/)perl(-?5[^/]*)?$"),
     re.compile(r"(^|/)sshd?$"),
     re.compile(r"(^|/)ssh-keygen$"),
+    re.compile(r"(^|/)ssh-(agent|add|keyscan)$"),
+    re.compile(r"(^|/)sftp-server$"),
     re.compile(r"\.pyc?$"),
     re.compile(r"\.pl$"),
 ]
 
 FORBIDDEN_DIRS = (
     "usr/lib/python3", "usr/lib/python2", "usr/lib/perl5",
-    "usr/libexec/openssh", "etc/ssh",
+    "usr/libexec/openssh", "usr/lib/openssh", "etc/ssh",
 )
 
 
@@ -92,6 +94,9 @@ def check_paths(paths: list[str]) -> list[str]:
             if pattern.search(path):
                 errors.append(f"forbidden path pattern: /{path}")
                 break
+    for directory in FORBIDDEN_DIRS:
+        if any(p == directory or p.startswith(directory + "/") for p in paths):
+            errors.append(f"forbidden directory present: /{directory}")
     return errors
 
 
@@ -124,10 +129,6 @@ def check(image: str) -> list[str]:
         errors.append("no initramfs found in image; cannot prove TPM2 prerequisites")
     errors.extend(check_paths(paths))
     pathset = set(paths)
-    for d in FORBIDDEN_DIRS:
-        if any(p == d or p.startswith(d + "/") for p in paths):
-            errors.append(f"forbidden directory present: /{d}")
-
     for path, mode in suid:
         errors.append(f"SUID/SGID bit set: /{path} ({oct(mode)})")
 

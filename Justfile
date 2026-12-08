@@ -104,6 +104,8 @@ test-static:
     python3 tests/test_verify_image.py
     python3 tests/test_release_gate.py
     python3 tests/test_tpm_support.py
+    python3 tests/test_boot_state_contract.py
+    python3 tests/test_tpm_quote.py
 
 # Content assertions on the built image (no shell/interpreter, no SUID, pinned manifests).
 test: test-static
@@ -124,10 +126,11 @@ disk size="32G":
       -v "{{justfile_directory()}}:/data" \
       \
       "{{image_name}}:{{image_tag}}" \
-      bootc install to-disk --composefs-backend --via-loopback /data/build/bootable.raw \
-        --filesystem btrfs --wipe --bootloader systemd
-    # No --karg: a sealed UKI carries its whole cmdline in the signed
-    # .cmdline section, and bootc rejects install-time kargs for immutable boot.
+    bootc install to-disk --composefs-backend --via-loopback /data/build/bootable.raw \
+      --filesystem btrfs --wipe --bootloader systemd --run-repart
+    # --run-repart makes bootc plan the disk from the image's repart.d layout.
+    # No --karg: a sealed UKI carries its cmdline in the signed .cmdline
+    # section, and bootc rejects install-time kargs.
 
 # Full install + OVMF boot proof. Requires root, KVM, QEMU and OVMF.
 boot-test:
