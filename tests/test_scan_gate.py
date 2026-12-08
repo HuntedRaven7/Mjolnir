@@ -2,9 +2,9 @@
 """Guard the CRITICAL CVE scan gate in the image build workflow.
 
 The pinned scan action reports findings without failing the job: its
-``exit-code`` input is a deprecated compatibility no-op. The workflow must
-remove ``continue-on-error``, request a non-zero exit code, and add its own
-step that fails when the action's findings file lists CRITICAL entries.
+``exit-code`` input is a deprecated compatibility no-op. The workflow
+must not set ``continue-on-error`` and adds its own gate. This test
+drives that gate against present, empty and missing findings.
 """
 from __future__ import annotations
 
@@ -56,9 +56,6 @@ def check_scan(errors: list[str], block: str) -> None:
         return
     if re.search(r"^\s*continue-on-error\s*:", block, re.MULTILINE):
         errors.append("Scan image step must not set continue-on-error")
-    codes = re.findall(r"^\s*exit-code:\s*['\"]?(\d+)['\"]?\s*$", block, re.MULTILINE)
-    if not codes or any(code == "0" for code in codes):
-        errors.append("Scan image step exit-code must be non-zero")
     if "severity-threshold: CRITICAL" not in block:
         errors.append("Scan image step must keep severity-threshold: CRITICAL")
     if "github-token:" not in block:
