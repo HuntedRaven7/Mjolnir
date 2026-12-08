@@ -88,6 +88,11 @@ config:
     if [ "${repart_bin}" != /usr/bin/systemd-repart ]; then
       install -Dm755 "${repart_bin}" /usr/bin/systemd-repart
     fi
+    mkfs_bin=$(command -v mkfs.btrfs)
+    test -n "${mkfs_bin}" || { echo "mkfs.btrfs is missing" >&2; exit 1; }
+    if [ "${mkfs_bin}" != /usr/bin/mkfs.btrfs ]; then
+      install -Dm755 "${mkfs_bin}" /usr/bin/mkfs.btrfs
+    fi
     install -Dm644 /config/repart.d/10-mjolnir-esp.conf \
       /usr/lib/repart.d/10-mjolnir-esp.conf
     install -Dm644 /config/repart.d/20-mjolnir-state.conf \
