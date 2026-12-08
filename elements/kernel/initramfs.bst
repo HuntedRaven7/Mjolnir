@@ -18,6 +18,9 @@ build-depends:
 # dracut's crypt module depends on dm, whose check requires dmsetup. FSDK's
 # cryptsetup element ships only libdevmapper; lvm2.bst provides the binary.
 - freedesktop-sdk.bst:components/lvm2.bst
+# systemd-repart creates the encrypted state partition with Format=btrfs and
+# invokes mkfs.btrfs in the initramfs.
+- freedesktop-sdk.bst:components/btrfs-progs.bst
 - freedesktop-sdk.bst:components/tpm2-tss.bst
 - freedesktop-sdk.bst:components/linux.bst
 - freedesktop-sdk.bst:components/linux-firmware.bst

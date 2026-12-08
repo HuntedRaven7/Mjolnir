@@ -22,6 +22,8 @@ def test_disk_recipe_runs_repart() -> None:
 def test_initramfs_stages_repart_before_cryptsetup() -> None:
     bst = (ROOT / "elements/kernel/initramfs.bst").read_text()
     dracut = (ROOT / "files/config/dracut/50-mjolnir-tpm2.conf").read_text()
+    assert "freedesktop-sdk.bst:components/btrfs-progs.bst" in bst, \
+        "initramfs element cannot stage mkfs.btrfs without btrfs-progs"
 
     assert re.search(r"install\s+-Dm755\s+\S+\s+/usr/bin/systemd-repart", bst), \
         "initramfs does not stage the systemd-repart binary"
