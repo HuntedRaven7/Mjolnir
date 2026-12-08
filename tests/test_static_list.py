@@ -62,6 +62,10 @@ def main() -> int:
     ci = _ci_step(workflow, "Static checks")
     if ci != "just test-static" or _tests(ci):
         errors.append(f"CI: Static checks must be exactly 'just test-static', got {ci!r}")
+    present = {f"tests/{p.name}" for p in (ROOT / "tests").glob("test_*.py")}
+    wired = static | IMAGE_TESTS | _tests(workflow)
+    for path in sorted(present - wired):
+        errors.append(f"test file is not wired: {path} (test-static, image tests or CI)")
 
     if errors:
         print("Static list guard FAILED:", file=sys.stderr)
