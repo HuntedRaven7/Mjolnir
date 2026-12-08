@@ -108,6 +108,7 @@ jobs:
         env:
           DIGEST_FILE: digest/mjolnir-digest.txt
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          CHECK_TAG: ${{ inputs.promote_sha != '' && 'false' || 'true' }}
         run: |
           set -euo pipefail
           DIGEST=$(cat "${DIGEST_FILE}")
@@ -115,7 +116,7 @@ jobs:
             echo "::error::invalid digest: ${DIGEST}" >&2; exit 1; }
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           echo "Verifying ${IMAGE}@${DIGEST}"
-          bash scripts/verify-image.sh "${IMAGE}" "${DIGEST}"
+          bash scripts/verify-image.sh "${IMAGE}" "${DIGEST}" "${CHECK_TAG}"
 
       - name: Compare with current :stable
         id: compare
@@ -124,22 +125,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          STABLE=""
-          if skopeo inspect --no-tags \
-              --creds "${GITHUB_ACTOR}:${GH_TOKEN}" \
-              "docker://${IMAGE}:stable" >/dev/null 2>&1; then
-            STABLE=$(skopeo inspect --no-tags \
-              --creds "${GITHUB_ACTOR}:${GH_TOKEN}" \
-              "docker://${IMAGE}:stable" | jq -r '.Digest')
-          fi
-          echo "stable_digest=${STABLE}" >> "$GITHUB_OUTPUT"
-          if [ -n "${STABLE}" ] && [ "${DIGEST}" = "${STABLE}" ]; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "Already current: ${DIGEST}"
-          else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            echo "Promotion needed: ${DIGEST} (stable: ${STABLE:-none})"
-          fi
+          bash scripts/compare-stable-digest.sh "${IMAGE}" "${DIGEST}" "${GITHUB_OUTPUT}"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "DRY RUN: verification complete; no promotion performed."
           fi
