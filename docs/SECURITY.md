@@ -146,16 +146,17 @@ publishes the AK public key as PEM, the marshalled `TPMS_ATTEST` and the raw
 signature as base64. The verifier checks the signature against that AK and
 binds the quote's PCR digest to the reported PCR values. Without the
 provisioned AK or a working TPM, no quote is emitted and the report cannot reach
-`verified: true`; software mode stays unattested. No shell or interpreter is
-used in the image.
+`verified: true`. The verifier rejects software reports. No shell or
+interpreter is used in the image.
 
 ### Verifying a report
 
 `scripts/verify-attestation.py` runs on the verifier host, never on the node.
-It compares a report with the pinned values for the release (composefs digest,
-UKI PE hash, image digest, PCR 11), requires a signed TPM quote for a `tpm2`
-report, and prints a JSON verdict; `--patch-node` writes that verdict to
-`status.attestation.verified` via `kubectl`:
+It compares a report with pinned release values: composefs digest, UKI PE hash,
+image digest and PCR 11. It accepts only `tpm2` reports with a signed quote.
+The quote's AK must be pinned in the directory passed to `--ak-inventory`.
+The script prints a JSON verdict. `--patch-node` writes that verdict to
+`status.attestation.verified` with `kubectl`:
 
 ```sh
 python3 scripts/verify-attestation.py --report report.json \
@@ -163,12 +164,15 @@ python3 scripts/verify-attestation.py --report report.json \
   --expect-uki-pe "$UKI_PE_SHA256" \
   --expect-image-digest "$IMAGE_DIGEST" \
   --expect-pcr11 "$PCR11" --expect-method tpm2 \
+  --ak-inventory "$AK_INVENTORY" \
   --patch-node mjolnir-1
 ```
 
-The script exits non-zero when the verdict is false. Supplying no expectations
-still validates the report shape and method. The node never sets `verified`;
-the CRD schema allows that field only for the verifier.
+The script exits non-zero when the verdict is false. Supplying no digest
+expectations still validates the report shape, the `tpm2` method and the
+pinned AK. A software report or a report without a pinned AK gets
+`verified: false`. The node never sets `verified`. The CRD schema allows that
+field only for the verifier.
 
 ## Encrypted state and signed PCR 11 policy
 
