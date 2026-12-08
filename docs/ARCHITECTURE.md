@@ -50,7 +50,7 @@ CONTAINER=oci
 1. `bootc install to-disk` writes a composefs-backed root plus systemd-boot.
 2. First boot consumes **systemd credentials** supplied by the provisioning
    system (USB stick, BMC, or out-of-band). No SSH, no console login.
-3. Role selection is a credential: `mjolnir.role = control-plane | worker`.
+3. Role selection is a credential: `role = control-plane | worker`.
 4. `mjolnir-wifi.service` writes the WPA PSK from a credential into
    a NetworkManager keyfile at `/etc/NetworkManager/system-connections/<SSID>.nmconnection`, then NetworkManager associates and reports
    `network-online.target`.

@@ -13,7 +13,8 @@ ExecStartPre=/usr/bin/test -f /var/lib/kubelet/config.yaml
 EnvironmentFile=-/var/lib/kubelet/kubeadm-flags.env
 ExecStart=/usr/bin/kubelet \
   --config=/var/lib/kubelet/config.yaml \
-  --kubeconfig=/var/lib/kubelet/kubeconfig \
+  --bootstrap-kubeconfig=/etc/kubernetes/bootstrap-kubelet.conf \
+  --kubeconfig=/etc/kubernetes/kubelet.conf \
   --volume-plugin-dir=/var/lib/kubelet/volumeplugins \
   $KUBELET_KUBEADM_ARGS
 Restart=always
