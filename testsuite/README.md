@@ -48,6 +48,11 @@ establish the TPM2 enrollment, then reboot with the case's update:
 | signed | `uki-signed.efi` | `MjolnirState: unlocked`, no `MjolnirState: PCR unseal failed` |
 | unknown | `uki-unknown.efi` | `MjolnirState: PCR policy miss` and `MjolnirState: PCR unseal failed`, no unlock |
 
+The unlock unit also emits `MJOLNIR-UNLOCKED-NEEDLE` as a trailing token:
+systemd status messages can overwrite the start of a serial line, so CI reads
+that token while the human-readable `MjolnirState: unlocked` line remains the
+public contract for downstream consumers.
+
 Each case's first boot must also print `MjolnirState: enrollment starting` and
 then `MjolnirState: PCR policy enrolled` from `mjolnir-state-enroll.service`.
 That unit runs in the initrd before cryptsetup attaches the state mapping;
