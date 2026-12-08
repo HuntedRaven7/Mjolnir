@@ -31,7 +31,7 @@ from typing import Any
 # CRD placeholder for an unattested node; it is never emitted by attest.c. A
 # report claiming "none" has no attestation method, so it must never satisfy
 # the verified=true positive-evidence contract.
-METHODS = ("tpm2", "software")
+METHODS = ("tpm2",)
 
 
 def compare(label: str, expected: str, actual: Any, reasons: list[str]) -> None:
@@ -85,7 +85,8 @@ def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
 def check_ak_inventory(pem: str, args: argparse.Namespace, reasons: list[str]) -> None:
     """Require the report's AK to be pinned in a verifier inventory directory."""
     inventory = getattr(args, "ak_inventory", None)
-    if not inventory:
+    if not inventory or not str(inventory).strip():
+        reasons.append("quote.akPublicKeyPem: no pinned AK inventory configured")
         return
     directory = Path(inventory)
     candidates = sorted(directory.glob("*.pem")) if directory.is_dir() else [directory]
@@ -205,7 +206,7 @@ def patch_node(name: str, namespace: str, kubectl: str, verified: bool) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--report", help="JSON report file (default: stdin)")
-    ap.add_argument("--expect-method", choices=("any",) + METHODS, default="any")
+    ap.add_argument("--expect-method", choices=("any",) + METHODS, default="tpm2")
     ap.add_argument("--expect-composefs")
     ap.add_argument("--expect-uki-pe")
     ap.add_argument("--expect-image-digest")
