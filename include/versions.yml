@@ -11,7 +11,6 @@ variables:
   # Kubernetes (upstream kubeadm; no k0s)
   # -------------------------------------------------------------------------
   kubernetes-version: "1.37.3"
-  pause-image: "registry.k8s.io/pause:3.10.1"
 
   kubelet-amd64-sha256: "2e70bce3577027e4c841a960cf357f6225995deb7e00a3b1a411723a820f36ae"
   kubelet-arm64-sha256: "6cee0b602c761034f9327b448bef5ce9e1312d3960b8c9c95bf049d58a14f016"
@@ -51,6 +50,13 @@ variables:
   # manifests themselves (files/manifests/kubestellar/).
   kubestellar-manifest-version: "0.30.0"
   console-image-version: "0.3.42"
+  # Build-time defaults for the operator-specific KubeStellar values. Change
+  # these pins before building for a cluster; example.com is reserved for
+  # documentation (RFC 2606), and empty login lists allow nobody by default.
+  homelab-domain: "example.com"
+  homelab-console-sign-in: "false"
+  homelab-console-allowed-logins: ""
+  homelab-console-admin-logins: ""
 
   # -------------------------------------------------------------------------
   # kured (coordinated Kubernetes reboots)
