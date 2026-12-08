@@ -85,7 +85,9 @@ config:
     # definitions and an ordering drop-in; no device path is hardcoded.
     repart_bin=$(command -v systemd-repart)
     test -n "${repart_bin}" || { echo "systemd-repart is missing" >&2; exit 1; }
-    install -Dm755 "${repart_bin}" /usr/bin/systemd-repart
+    if [ "${repart_bin}" != /usr/bin/systemd-repart ]; then
+      install -Dm755 "${repart_bin}" /usr/bin/systemd-repart
+    fi
     install -Dm644 /config/repart.d/10-mjolnir-esp.conf \
       /usr/lib/repart.d/10-mjolnir-esp.conf
     install -Dm644 /config/repart.d/20-mjolnir-state.conf \
