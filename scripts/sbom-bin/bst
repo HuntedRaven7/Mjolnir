@@ -8,7 +8,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 BST2_IMAGE="${BST2_IMAGE:-$(sed -nE 's/^bst2_image := env\("BST2_IMAGE", "([^"]+)"\).*/\1/p' Justfile | head -1)}"
 mkdir -p "${HOME}/.cache/buildstream" .build-out
-exec "${PODMAN:-podman}" run --rm --privileged --device /dev/fuse --network=host \
+# CI sets PODMAN="sudo podman"; split it into words rather than exec'ing the
+# whole string as one executable name.
+read -r -a podman_cmd <<< "${PODMAN:-podman}"
+exec "${podman_cmd[@]}" run --rm --privileged --device /dev/fuse --network=host \
   -v "$ROOT:/src:rw" \
   -v "${HOME}/.cache/buildstream:/root/.cache/buildstream:rw" \
   -w /src "$BST2_IMAGE" \
