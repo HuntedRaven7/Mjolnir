@@ -71,11 +71,12 @@ jobs:
 
       # projectbluefin/actions: runner and artifact-level helpers. The
       # dnf/Containerfile-specific actions are intentionally not used.
-      - uses: projectbluefin/actions/bootc-build/setup-runner@v1
+      - uses: projectbluefin/actions/bootc-build/setup-runner@14ec598c245fa5039dbc453b3dbd9a2b027ac3fe # v1
         with:
           storage-backend: btrfs
           native-overlay: "true"
           install-tools: '["just", "cosign", "oras"]'
+          apt-packages: "skopeo"
 
       - uses: taiki-e/install-action@v2
         with:
