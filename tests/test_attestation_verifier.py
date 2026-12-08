@@ -88,64 +88,72 @@ def main() -> int:
         if not empty:
             errors.append("evidence-free tpm2 report verified with no reasons")
 
-        for field in ("usrVerityRootHash", "imageDigest", "eventLogHashSha256", "quote"):
-            if not mod.verify({k: v for k, v in full.items() if k != field}, ARGS):
-                errors.append(f"missing {field} verified")
-        for field, container in (("peHashSha256", "uki"), ("11", "pcrValues")):
-            report = dict(full)
-            report[container] = {}
-            if not mod.verify(report, ARGS):
-                errors.append(f"missing {container}.{field} verified")
-        for field in quote:
-            report = dict(full, quote={k: v for k, v in quote.items() if k != field})
-            if not mod.verify(report, ARGS):
-                errors.append(f"missing quote.{field} verified")
-
-        if mod.verify(full, ARGS):
-            errors.append("complete report did not verify")
-
-        # An inventory pins the AK public key: a self-carried, unpinned key
-        # must fail even when its quote signature is otherwise valid.
         inventory = directory / "inventory"
         inventory.mkdir()
         (inventory / "node.pem").write_text(quote["akPublicKeyPem"])
         pinned_args = SimpleNamespace(**{**vars(ARGS), "ak_inventory": str(inventory)})
+
+        # A report whose AK is only self-carried has no pinned evidence.
+        if not mod.verify(full, ARGS):
+            errors.append("report without an AK inventory verified")
+
+        for field in ("usrVerityRootHash", "imageDigest", "eventLogHashSha256", "quote"):
+            if not mod.verify({k: v for k, v in full.items() if k != field}, pinned_args):
+                errors.append(f"missing {field} verified")
+        for field, container in (("peHashSha256", "uki"), ("11", "pcrValues")):
+            report = dict(full)
+            report[container] = {}
+            if not mod.verify(report, pinned_args):
+                errors.append(f"missing {container}.{field} verified")
+        for field in quote:
+            report = dict(full, quote={k: v for k, v in quote.items() if k != field})
+            if not mod.verify(report, pinned_args):
+                errors.append(f"missing quote.{field} verified")
+
         if mod.verify(full, pinned_args):
-            errors.append("pinned AK report did not verify")
+            errors.append("complete report with a pinned AK did not verify")
+
+        # An inventory pins the AK public key: a self-carried, unpinned key
+        # must fail even when its quote signature is otherwise valid.
         other = make_quote(directory, "other", blob)
         (inventory / "node.pem").write_text(other["akPublicKeyPem"])
         if not mod.verify(full, pinned_args):
             errors.append("unpinned AK report verified")
+        (inventory / "node.pem").write_text(quote["akPublicKeyPem"])
 
         # The compiled emitter selects exactly these 13 SHA-256 PCRs (mask
-        # 0xBF, 0xFA). The verifier must bind a quote over that full selection.
+        # 0xBF, 0xFA). A pinned quote over that full selection must verify.
         full_pcrs = {str(i): f"{i:02x}" * 64
                      for i in (0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15)}
         full_blob, _ = attestation(full_pcrs)
         full_quote = make_quote(directory, "full", full_blob)
+        full_inventory = directory / "full-inventory"
+        full_inventory.mkdir()
+        (full_inventory / "node.pem").write_text(full_quote["akPublicKeyPem"])
+        full_args = SimpleNamespace(**{**vars(ARGS), "ak_inventory": str(full_inventory)})
         if mod.verify({**BASE, "pcrValues": full_pcrs,
-                       "quote": full_quote}, ARGS):
+                       "quote": full_quote}, full_args):
             errors.append("quote over the emitter's PCR selection did not verify")
 
         bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
         bad_sig[0] ^= 1
         if not mod.verify(dict(full, quote={**quote,
-                "signatureBase64": base64.b64encode(bad_sig).decode()}), ARGS):
+                "signatureBase64": base64.b64encode(bad_sig).decode()}), pinned_args):
             errors.append("tampered quote signature verified")
 
-        if not mod.verify(dict(full, pcrValues={**PCRS, "11": "f" * 64}), ARGS):
+        if not mod.verify(dict(full, pcrValues={**PCRS, "11": "f" * 64}), pinned_args):
             errors.append("quote did not bind report PCR values")
 
         bad_att = base64.b64decode(quote["attestationBase64"]).replace(b"\xffTCG", b"\xffTXX")
         if not mod.verify(dict(full, quote={**quote,
-                "attestationBase64": base64.b64encode(bad_att).decode()}), ARGS):
+                "attestationBase64": base64.b64encode(bad_att).decode()}), pinned_args):
             errors.append("non-TPM attestation verified")
 
-        any_args = SimpleNamespace(**{**vars(ARGS), "expect_method": "any"})
+        any_args = SimpleNamespace(**{**vars(pinned_args), "expect_method": "any"})
         if not mod.verify(dict(full, method="none"), any_args):
             errors.append("method=none report (the no-evidence fallback) verified")
 
-        mismatch_args = vars(ARGS).copy()
+        mismatch_args = vars(pinned_args).copy()
         mismatch_args["expect_pcr11"] = "f" * 64
         if not mod.verify(full, SimpleNamespace(**mismatch_args)):
             errors.append("wrong expected PCR 11 verified")
