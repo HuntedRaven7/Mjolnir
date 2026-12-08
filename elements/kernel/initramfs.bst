@@ -165,7 +165,7 @@ config:
     # Prove the root setup and first-boot repart artifacts are in the initramfs.
     for f in bootc-root-setup.service initramfs-setup 10-after-bootc.conf \
              systemd-repart systemd-repart.service 10-mjolnir-repart.conf \
-             10-mjolnir-disk.conf 10-mjolnir-esp.conf 20-mjolnir-state.conf; do
+             mkfs.btrfs 10-mjolnir-disk.conf 10-mjolnir-esp.conf 20-mjolnir-state.conf; do
       lsinitrd /initramfs.img | grep -q "$f" || {
         echo "initramfs is missing $f" >&2
         exit 1
