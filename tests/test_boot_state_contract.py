@@ -43,6 +43,8 @@ def test_initramfs_stages_repart_before_cryptsetup() -> None:
         assert re.search(
             rf'install_items\+=\s*"[^"]*{re.escape(item)}[^"]*"', dracut), \
             f"dracut does not install {item}"
+    for lib in ("libfdisk.so.1", "libuuid.so.1", "libblkid.so.1", "libeconf.so.0"):
+        assert lib in dracut, f"dracut does not stage {lib} for systemd-repart"
 
     enroll = (ROOT / "files/config/systemd/mjolnir-state-enroll.service").read_text()
     assert re.search(r"(?m)^After=.*\bsystemd-repart\.service\b", enroll)
