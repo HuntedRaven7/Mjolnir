@@ -15,6 +15,9 @@ RemainAfterExit=yes
 # `journal+console` is valid and the signed cmdline enables journald console
 # forwarding, so the echo reaches ttyS0.
 ExecStart=/usr/bin/echo MjolnirState: unlocked
+# Serial status lines can overwrite the start of a console line. Put a
+# distinctive token at the end of its own line so CI can still read it.
+ExecStart=/usr/bin/echo MJOLNIR-UNLOCKED-NEEDLE
 StandardOutput=journal+console
 StandardError=journal+console
 

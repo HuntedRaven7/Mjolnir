@@ -166,6 +166,8 @@ def main() -> int:
     boot = "testsuite/boot/test-boot.sh"
 
     require(unlocked, "ExecStart=/usr/bin/echo MjolnirState: unlocked", "unlock needle")
+    require(unlocked, "ExecStart=/usr/bin/echo MJOLNIR-UNLOCKED-NEEDLE",
+            "corruption-resistant unlock needle")
     require(unlocked, "ConditionPathExists=/dev/disk/by-label/MjolnirState", "unlock condition")
     require(unlocked, "WantedBy=multi-user.target", "unlock target")
     require("files/config/presets/80-mjolnir.preset",
@@ -189,7 +191,7 @@ def main() -> int:
     require(dracut, "mjolnir-state-unseal-failed.service", "initramfs failure unit")
     require(dracut, "10-mjolnir-failure.conf", "initramfs drop-in")
     require(dracut, "/usr/bin/echo", "initramfs echo binary")
-    for needle in ("MjolnirState: unlocked", "MjolnirState: enrollment starting",
+    for needle in ("MJOLNIR-UNLOCKED-NEEDLE", "MjolnirState: enrollment starting",
                    "MjolnirState: PCR policy enrolled", "MjolnirState: PCR policy miss",
                    "MjolnirState: PCR unseal failed"):
         require(boot, needle, "boot assertion needle")
