@@ -31,17 +31,19 @@ KVM, QEMU, OVMF and `objcopy`. The Secure Boot cases additionally need `swtpm`.
 
 ## Secure Boot unlock cases
 
-`boot/test-boot.sh` appends two cases after the OVMF check above. First it
-applies the image's own `repart.d` definition to the installed disk on the host
-so `MjolnirState` already has its empty-key LUKS2 slot: repart runs only after
-switch-root, so the initramfs cryptsetup cannot see the partition on a disk
-that has never been booted. Each case then copies that provisioned disk and
-gets its own copy of the enrolled OVMF variable store and its own swtpm state
-directory, so a failed unseal in one case cannot leak into the other. The case
-VMs receive firstboot settings as SMBIOS systemd credentials (locale, keymap,
-timezone, hostname and a throwaway root password) so the interactive firstboot
-prompt cannot stall `local-fs.target`. Both cases first boot `uki-signed.efi` to
-establish the TPM2 enrollment, then reboot with the case's update:
+`boot/test-boot.sh` appends two cases after the OVMF check above. The image
+stages `systemd-repart` in the initramfs before `cryptsetup.target`, so a real
+first boot creates `MjolnirState` with its empty-key LUKS2 slot. The harness
+still applies the image's own `repart.d` definition to the installed disk on
+the host. Keep that step until an OVMF case here asserts the initramfs path;
+repart is idempotent when the partition already exists. Each case then copies
+that provisioned disk and gets its own copy of the enrolled OVMF variable store
+and its own swtpm state directory, so a failed unseal in one case cannot leak
+into the other. The case VMs receive firstboot settings as SMBIOS systemd
+credentials (locale, keymap, timezone, hostname and a throwaway root password)
+so the interactive firstboot prompt cannot stall `local-fs.target`. Both cases
+first boot `uki-signed.efi` to establish the TPM2 enrollment, then reboot with
+the case's update:
 
 | Case | Update installed in the ESP | Required serial evidence |
 | --- | --- | --- |
@@ -84,9 +86,11 @@ log both before and after switch-root.
 The three fixtures are generated from the same signing artifacts as the image
 under test by `just fixtures` (CI runs this before the boot test). Their PCR
 signature and measured kernel/initrd/cmdline therefore belong to this build.
-The harness reads them from `FIXTURE_DIR`, which defaults to `fixtures-out/` in
-the repository root. The published release assets are for the downstream Gram
-harness, not for this gate:
+The harness reads them from `FIXTURE_DIR`. CI sets that variable to
+`fixtures-out/`, where `just fixtures` writes the files. For a local run, export
+`FIXTURE_DIR=$PWD/fixtures-out`; otherwise the harness looks in
+`${RUNNER_TEMP:-/tmp}/mjolnir-secureboot-fixtures`. The published release assets
+are for the downstream Gram harness, not for this gate:
 
 | File | Meaning |
 | --- | --- |
@@ -98,9 +102,9 @@ Env overrides: `FIXTURE_DIR`, `SECUREBOOT_FIXTURE_DIR`, `OVMF_VARS_ENROLLED`,
 `UKI_SIGNED`, `UKI_UNKNOWN`, `SIGNED_LOG`, `UNKNOWN_LOG`, `SWTPM`, `BOOT_WAIT`,
 `GRACE_SECONDS`, and the needle overrides `UNLOCK_NEEDLE`, `ENROLL_NEEDLE`,
 `ENROLL_START_NEEDLE`, `PCR_NEEDLE`, `UNSEAL_FAIL_NEEDLE`. Missing fixtures are
-an error by default: `just boot-test` and the `image` CI job both fail loudly if
-`FIXTURE_DIR` does not hold the three release assets. For a local run that
-intentionally wants the SKIP logs instead, set
+an error by default: `just boot-test` and the `image` CI job fail if
+`FIXTURE_DIR` does not hold the three generated files. For a local run that
+intentionally wants the SKIP logs, set
 `MJOLNIR_ALLOW_MISSING_FIXTURES=1 just boot-test`; CI never sets that opt-out.
 The static checks in `tests/test_units.py` still run on every PR regardless.
 Both serial logs are uploaded as the `mjolnir-secureboot-serial-logs` artifact.
