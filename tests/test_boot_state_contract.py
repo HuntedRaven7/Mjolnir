@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -17,6 +18,43 @@ def test_disk_recipe_runs_repart() -> None:
     disk = static_list._recipe((ROOT / "Justfile").read_text(), "disk")
     assert "--run-repart" in disk, "Justfile disk recipe must pass --run-repart"
 
+
+def test_initramfs_stages_repart_before_cryptsetup() -> None:
+    bst = (ROOT / "elements/kernel/initramfs.bst").read_text()
+    dracut = (ROOT / "files/config/dracut/50-mjolnir-tpm2.conf").read_text()
+
+    assert re.search(r"install\s+-Dm755\s+\S+\s+/usr/bin/systemd-repart", bst), \
+        "initramfs does not stage the systemd-repart binary"
+    for path in ("/usr/lib/repart.d/10-mjolnir-esp.conf",
+                 "/usr/lib/repart.d/20-mjolnir-state.conf"):
+        assert path in bst, f"initramfs does not stage {path}"
+    disk_conf = (ROOT / "files/config/systemd/systemd-repart.service.d/"
+                 "10-mjolnir-disk.conf").read_text()
+    assert "/dev/disk/by-partlabel/EFI-SYSTEM" in disk_conf
+    assert "SuccessExitStatus=" in disk_conf
+
+    dropin = re.search(
+        r"cryptsetup\.target\.d/10-mjolnir-repart\.conf <<'EOF'\n(.*?)\n\s*EOF",
+        bst, re.S)
+    assert dropin, "initramfs does not write the cryptsetup.target repart drop-in"
+    assert "Requires=systemd-repart.service" in dropin.group(1)
+    assert "After=systemd-repart.service" in dropin.group(1)
+
+    for item in ("/usr/bin/systemd-repart",
+                 "/usr/lib/systemd/system/systemd-repart.service",
+                 "/usr/lib/repart.d/20-mjolnir-state.conf",
+                 "/usr/lib/systemd/system/cryptsetup.target.d/10-mjolnir-repart.conf",
+                 "/usr/lib/systemd/system/systemd-repart.service.d/10-mjolnir-disk.conf"):
+        assert re.search(
+            rf'install_items\+=\s*"[^"]*{re.escape(item)}[^"]*"', dracut), \
+            f"dracut does not install {item}"
+    for lib in ("libfdisk.so.1", "libuuid.so.1", "libblkid.so.1", "libeconf.so.0"):
+        assert lib in dracut, f"dracut does not stage {lib} for systemd-repart"
+
+    enroll = (ROOT / "files/config/systemd/mjolnir-state-enroll.service").read_text()
+    assert re.search(r"(?m)^After=.*\bsystemd-repart\.service\b", enroll)
+    assert re.search(r"(?m)^Before=.*\bcryptsetup\.target\b", enroll)
+    assert "/dev/disk/by-partlabel/MjolnirState" in enroll
 
 
 def test_every_present_test_file_is_wired() -> None:
