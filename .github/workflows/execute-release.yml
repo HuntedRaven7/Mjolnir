@@ -108,6 +108,7 @@ jobs:
         env:
           DIGEST_FILE: digest/mjolnir-digest.txt
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          CHECK_TAG: ${{ inputs.promote_sha != '' && 'false' || 'true' }}
         run: |
           set -euo pipefail
           DIGEST=$(cat "${DIGEST_FILE}")
@@ -115,7 +116,7 @@ jobs:
             echo "::error::invalid digest: ${DIGEST}" >&2; exit 1; }
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           echo "Verifying ${IMAGE}@${DIGEST}"
-          bash scripts/verify-image.sh "${IMAGE}" "${DIGEST}"
+          bash scripts/verify-image.sh "${IMAGE}" "${DIGEST}" "${CHECK_TAG}"
 
       - name: Compare with current :stable
         id: compare

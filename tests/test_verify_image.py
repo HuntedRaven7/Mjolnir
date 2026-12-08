@@ -52,6 +52,7 @@ def invoke(
     digest: str = DIGEST,
     skopeo_digest: str | None = None,
     fail_attestation: bool = False,
+    check_tag: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     cosign_log.unlink(missing_ok=True)
     skopeo_log.unlink(missing_ok=True)
@@ -65,7 +66,7 @@ def invoke(
         GITHUB_REPOSITORY_OWNER=OWNER,
     )
     return subprocess.run(
-        ["bash", str(SCRIPT), image, digest],
+        ["bash", str(SCRIPT), image, digest, "true" if check_tag else "false"],
         env=env,
         cwd=ROOT,
         text=True,
@@ -118,8 +119,11 @@ def check_build_tools(errors: list[str]) -> None:
     except json.JSONDecodeError as exc:
         errors.append(f"setup-runner install-tools is not JSON: {exc}")
         return
-    if "skopeo" not in tools:
-        errors.append(f"setup-runner install-tools does not include skopeo: {tools}")
+    if "skopeo" in tools:
+        errors.append(f"setup-runner cannot install skopeo from install-tools: {tools}")
+    apt = re.search(r"^\s*apt-packages:\s*([^\s#]+)", text, re.MULTILINE)
+    if not apt or "skopeo" not in apt.group(1):
+        errors.append("setup-runner apt-packages does not install skopeo")
 
 
 def main() -> int:
@@ -154,6 +158,13 @@ def main() -> int:
         if calls(cosign_log):
             errors.append("verifier called cosign despite the digest mismatch")
 
+        recovery = invoke(bin_dir, cosign_log, skopeo_log, check_tag=False)
+        if recovery.returncode != 0:
+            errors.append(f"verifier blocked SHA recovery: {recovery.stderr.strip()}")
+        if calls(skopeo_log):
+            errors.append("SHA recovery still inspected the mutable :testing tag")
+        if [call[0] for call in calls(cosign_log)] != ["verify", "download", "verify-attestation"]:
+            errors.append(f"SHA recovery skipped cosign verification: {calls(cosign_log)}")
         no_attestation = invoke(bin_dir, cosign_log, skopeo_log, fail_attestation=True)
         if no_attestation.returncode == 0:
             errors.append("verifier passed when cosign verify-attestation failed")
