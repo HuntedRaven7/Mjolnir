@@ -168,6 +168,19 @@ static void connection_uuid(const char *ssid, char out[37]) {
              (unsigned)(h2 >> 32), (unsigned)((h2 >> 16) & 0xffff));
 }
 
+// A keyfile is written under the SSID, so path separators and newlines in a
+// credential must be rejected before any filesystem write.
+static int valid_wifi_credential(const char *ssid, const char *psk) {
+    if (!*ssid || strpbrk(ssid, "/\r\n"))
+        return 0;
+    if (strlen(psk) != 64)
+        return 0;
+    for (const char *p = psk; *p; p++)
+        if (!isxdigit((unsigned char)*p))
+            return 0;
+    return 1;
+}
+
 static int cmd_wifi(void) {
     char ssid[256] = {0}, psk[256] = {0};
     if (read_credential("wifi-ssid", ssid, sizeof(ssid)) < 0 ||
@@ -175,8 +188,8 @@ static int cmd_wifi(void) {
         fprintf(stderr, "mjolnir-helper: no WiFi credentials; skipping\n");
         return 0;
     }
-    if (strlen(psk) != 64)
-        die("wifi-psk must be a 64 character hex string");
+    if (!valid_wifi_credential(ssid, psk))
+        die("invalid wifi-ssid or wifi-psk credential");
 
     const char *dir = "/etc/NetworkManager/system-connections";
     if (mkdir(dir, 0700) < 0 && errno != EEXIST)
