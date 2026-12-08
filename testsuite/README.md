@@ -31,19 +31,17 @@ KVM, QEMU, OVMF and `objcopy`. The Secure Boot cases additionally need `swtpm`.
 
 ## Secure Boot unlock cases
 
-`boot/test-boot.sh` appends two cases after the OVMF check above. The image
-stages `systemd-repart` in the initramfs before `cryptsetup.target`, so a real
-first boot creates `MjolnirState` with its empty-key LUKS2 slot. The harness
-still applies the image's own `repart.d` definition to the installed disk on
-the host. Keep that step until an OVMF case here asserts the initramfs path;
-repart is idempotent when the partition already exists. Each case then copies
-that provisioned disk and gets its own copy of the enrolled OVMF variable store
-and its own swtpm state directory, so a failed unseal in one case cannot leak
-into the other. The case VMs receive firstboot settings as SMBIOS systemd
-credentials (locale, keymap, timezone, hostname and a throwaway root password)
-so the interactive firstboot prompt cannot stall `local-fs.target`. Both cases
-first boot `uki-signed.efi` to establish the TPM2 enrollment, then reboot with
-the case's update:
+`boot/test-boot.sh` appends two cases after the OVMF check above. First it
+applies the image's own `repart.d` definition to the installed disk on the host
+so `MjolnirState` already has its empty-key LUKS2 slot: repart runs only after
+switch-root, so the initramfs cryptsetup cannot see the partition on a disk
+that has never been booted. Each case then copies that provisioned disk and
+gets its own copy of the enrolled OVMF variable store and its own swtpm state
+directory, so a failed unseal in one case cannot leak into the other. The case
+VMs receive firstboot settings as SMBIOS systemd credentials (locale, keymap,
+timezone, hostname and a throwaway root password) so the interactive firstboot
+prompt cannot stall `local-fs.target`. Both cases first boot `uki-signed.efi` to
+establish the TPM2 enrollment, then reboot with the case's update:
 
 | Case | Update installed in the ESP | Required serial evidence |
 | --- | --- | --- |

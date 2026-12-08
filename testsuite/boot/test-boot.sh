@@ -276,10 +276,12 @@ GRACE="${GRACE_SECONDS:-10}"
 CASE_LOOPS=()
 CASE_QEMU_PIDS=()
 
-# The initramfs stages systemd-repart before cryptsetup, but this harness still
-# provisions MjolnirState from the image's own repart.d definition on the host.
-# Keep the step until an OVMF case here asserts the first-boot path; repart is
-# idempotent when the partition already exists.
+# bootc --run-repart leaves MjolnirState for systemd-repart on first boot, and
+# repart only runs after switch-root. The initramfs cryptsetup has already
+# timed out by then, so a first boot never mounts state and the unlock needle
+# cannot fire. Apply the image's own repart.d definition to the installed disk
+# on the host instead: this creates the empty-key LUKS2 partition that each
+# case then enrolls with the signed fixture on its first boot.
 provision_state_partition() {
   local defs="$WORK/repart-state" loop part found=0
   echo "==> provisioning MjolnirState from the image's repart.d definition"

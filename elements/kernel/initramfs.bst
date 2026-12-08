@@ -80,24 +80,6 @@ config:
     mkdir -p /usr/lib/systemd/system/cryptsetup.target.wants
     ln -sf /usr/lib/systemd/system/mjolnir-state-enroll.service \
       /usr/lib/systemd/system/cryptsetup.target.wants/mjolnir-state-enroll.service
-    # systemd-repart must create MjolnirState before the initrd reads crypttab
-    # and starts cryptsetup. Stage the compiled tool, the image's own repart.d
-    # definitions and an ordering drop-in; no device path is hardcoded.
-    repart_bin=$(command -v systemd-repart)
-    test -n "${repart_bin}" || { echo "systemd-repart is missing" >&2; exit 1; }
-    if [ "${repart_bin}" != /usr/bin/systemd-repart ]; then
-      install -Dm755 "${repart_bin}" /usr/bin/systemd-repart
-    fi
-    install -Dm644 /config/repart.d/10-mjolnir-esp.conf \
-      /usr/lib/repart.d/10-mjolnir-esp.conf
-    install -Dm644 /config/repart.d/20-mjolnir-state.conf \
-      /usr/lib/repart.d/20-mjolnir-state.conf
-    install -d /usr/lib/systemd/system/cryptsetup.target.d
-    cat > /usr/lib/systemd/system/cryptsetup.target.d/10-mjolnir-repart.conf <<'EOF'
-    [Unit]
-    Requires=systemd-repart.service
-    After=systemd-repart.service
-    EOF
     esc=$(printf '%s' '\x2d')
     install -Dm644 "/config/systemd/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf" \
       "/usr/lib/systemd/system/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf"
@@ -160,10 +142,8 @@ config:
         exit 1
       }
     done
-    # Prove the root setup and first-boot repart artifacts are in the initramfs.
-    for f in bootc-root-setup.service initramfs-setup 10-after-bootc.conf \
-             systemd-repart systemd-repart.service 10-mjolnir-repart.conf \
-             10-mjolnir-esp.conf 20-mjolnir-state.conf; do
+    # Prove the composefs root setup is sealed into the initramfs.
+    for f in bootc-root-setup.service initramfs-setup 10-after-bootc.conf; do
       lsinitrd /initramfs.img | grep -q "$f" || {
         echo "initramfs is missing $f" >&2
         exit 1
