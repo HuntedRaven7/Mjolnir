@@ -124,22 +124,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          STABLE=""
-          if skopeo inspect --no-tags \
-              --creds "${GITHUB_ACTOR}:${GH_TOKEN}" \
-              "docker://${IMAGE}:stable" >/dev/null 2>&1; then
-            STABLE=$(skopeo inspect --no-tags \
-              --creds "${GITHUB_ACTOR}:${GH_TOKEN}" \
-              "docker://${IMAGE}:stable" | jq -r '.Digest')
-          fi
-          echo "stable_digest=${STABLE}" >> "$GITHUB_OUTPUT"
-          if [ -n "${STABLE}" ] && [ "${DIGEST}" = "${STABLE}" ]; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "Already current: ${DIGEST}"
-          else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-            echo "Promotion needed: ${DIGEST} (stable: ${STABLE:-none})"
-          fi
+          bash scripts/compare-stable-digest.sh "${IMAGE}" "${DIGEST}" "${GITHUB_OUTPUT}"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "DRY RUN: verification complete; no promotion performed."
           fi
