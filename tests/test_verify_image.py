@@ -151,8 +151,8 @@ def main() -> int:
         mismatch = invoke(bin_dir, cosign_log, skopeo_log, skopeo_digest=OTHER_DIGEST)
         if mismatch.returncode == 0:
             errors.append("verifier accepted a :testing digest that differs from the candidate")
-        if calls(cosign_log) or calls(skopeo_log):
-            errors.append("verifier called a signing tool before the digest check finished")
+        if calls(cosign_log):
+            errors.append("verifier called cosign despite the digest mismatch")
 
         no_attestation = invoke(bin_dir, cosign_log, skopeo_log, fail_attestation=True)
         if no_attestation.returncode == 0:

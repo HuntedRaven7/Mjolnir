@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify image signature, legacy .sig tag and mandatory SBOM attestation.
+# Verify the :testing digest, signature, legacy .sig tag and mandatory SBOM attestation.
 set -euo pipefail
 IMAGE="${1:-ghcr.io/huntedraven7/mjolnir:testing}"
 DIGEST="${2:-}"
@@ -8,7 +8,16 @@ IDENTITY="^https://github\.com/${OWNER}/Mjolnir/\.github/workflows/build\.yml@re
 ISSUER="https://token.actions.githubusercontent.com"
 
 [ -n "$DIGEST" ] || { echo "usage: $0 IMAGE DIGEST" >&2; exit 2; }
+[[ "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+  echo "ERROR: invalid digest: ${DIGEST}" >&2; exit 2; }
 REF="${IMAGE%:*}@${DIGEST}"
+
+# A registry ref without a tag resolves to :latest, so name :testing here.
+TESTING_REF="docker://${IMAGE%:*}:testing"
+ACTUAL=$(skopeo inspect --no-tags --format '{{.Digest}}' "$TESTING_REF")
+[ "${ACTUAL}" = "${DIGEST}" ] || {
+  echo "ERROR: ${TESTING_REF} is ${ACTUAL}, not ${DIGEST}; refusing to promote" >&2
+  exit 1; }
 
 echo "==> verifying image signature"
 cosign verify --new-bundle-format=false \

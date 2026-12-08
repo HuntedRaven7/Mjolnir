@@ -75,7 +75,7 @@ jobs:
         with:
           storage-backend: btrfs
           native-overlay: "true"
-          install-tools: '["just", "cosign", "oras"]'
+          install-tools: '["just", "cosign", "oras", "skopeo"]'
 
       - uses: taiki-e/install-action@v2
         with:
