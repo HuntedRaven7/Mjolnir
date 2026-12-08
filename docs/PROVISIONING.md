@@ -21,6 +21,12 @@ python3 scripts/make-credentials.py --out ./cred --role worker \
   --tls-ca ./client-ca.pem --image-digest "$IMAGE_DIGEST"
 ```
 
+The six first-boot credentials are written with the unprefixed names the helper
+reads: `role`, `join-token`, `ca-cert-hash`, `control-plane-endpoint`,
+`wifi-ssid` and `wifi-psk`. Only the attestation credentials
+`mjolnir.image-digest` and `mjolnir.ak-public.pem` keep the `mjolnir.` prefix,
+because the verifier helper reads those exact names.
+
 Mount the resulting directory where the provisioning system expects it (for
 example `/run/credentials/@system/`). Never commit it: add it to `.gitignore` or
 keep it outside the repository.

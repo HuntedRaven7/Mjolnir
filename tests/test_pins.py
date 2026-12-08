@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that committed binaries match the sha256 recorded in versions.yml."""
+"""Verify committed binaries and the vendored kured manifest against versions.yml."""
 
 from __future__ import annotations
 
@@ -16,6 +16,30 @@ PINS = (
 )
 
 
+def pin(text: str, name: str) -> str | None:
+    m = re.search(rf'^\s*{re.escape(name)}:\s*"([^"]*)"', text, re.MULTILINE)
+    return m.group(1) if m else None
+
+
+def check_kured_pins(versions: str) -> list[str]:
+    """The vendored manifest header and image must match the recorded pins."""
+    errors: list[str] = []
+    manifest = (ROOT / "plugins/console/manifests/kured.yaml").read_text()
+    header = "\n".join(line for line in manifest.splitlines() if line.startswith("#"))
+    image = next((line.strip() for line in manifest.splitlines()
+                  if line.strip().startswith("image: ghcr.io/kubereboot/kured@")), "")
+    version = pin(versions, "kured-version")
+    upstream = pin(versions, "kured-manifest-sha256")
+    digest = pin(versions, "kured-image-digest")
+    if not version or f"/{version}/kured-{version}-combined.yaml" not in header:
+        errors.append(f"kured.yaml header does not match kured-version {version!r}")
+    if not upstream or f"upstream sha256: {upstream}" not in header:
+        errors.append(f"kured.yaml sha256 does not match kured-manifest-sha256 {upstream!r}")
+    if not digest or image != f"image: ghcr.io/kubereboot/kured@{digest}":
+        errors.append(f"kured.yaml image does not match kured-image-digest {digest!r}")
+    return errors
+
+
 def main() -> int:
     text = VERSIONS.read_text()
     errors: list[str] = []
@@ -29,11 +53,12 @@ def main() -> int:
             errors.append(
                 f"varlink-httpd {arch} checksum mismatch: expected {m.group(1)}, got {actual}"
             )
+    errors.extend(check_kured_pins(text))
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
         return 1
-    print("Binary pins OK (amd64, arm64)")
+    print("Pins OK (binaries, kured)")
     return 0
 
 
