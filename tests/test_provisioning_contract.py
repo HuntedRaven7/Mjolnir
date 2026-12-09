@@ -40,7 +40,7 @@ def check_credentials() -> list[str]:
     errors: list[str] = []
     psk = "ab" * 32
     digest = "sha256:" + "cd" * 32
-    network = "  ADDRESS=192.0.2.10/24\n\tDNS=192.0.2.1\n"
+    network = "  ADDRESS= 192.0.2.10/24\n\tDNS=\t192.0.2.1\n"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "cred"
         config = Path(tmp) / "network.conf"
@@ -93,6 +93,17 @@ def check_credentials() -> list[str]:
         )
         if bad.returncode == 0 or (rejected / "mjolnir.network-config").exists():
             errors.append("make-credentials.py accepted a static network config without DNS")
+        bare_config = Path(tmp) / "bare-network.conf"
+        bare_config.write_text("ADDRESS=192.0.2.10\nDNS=192.0.2.1\n", encoding="utf-8")
+        bare_rejected = Path(tmp) / "bare-cred"
+        bare = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/make-credentials.py"),
+             "--out", str(bare_rejected), "--role", "control-plane",
+             "--network-config", str(bare_config)],
+            capture_output=True, text=True,
+        )
+        if bare.returncode == 0 or (bare_rejected / "mjolnir.network-config").exists():
+            errors.append("make-credentials.py accepted an address without a CIDR prefix")
 
     helper = (ROOT / "src/mjolnir.c").read_text()
     for name in UNPREFIXED:
@@ -213,6 +224,10 @@ def check_network() -> list[str]:
             ("\tADDRESS=192.0.2.10/24\n  DNS=192.0.2.1\n", 0,
              "[Match]\nName=*\n\n[Network]\nDNS=192.0.2.1\n\n"
              "[Address]\nAddress=192.0.2.10/24\n"),
+            ("ADDRESS= 192.0.2.10/24\nDNS=\t192.0.2.1\n", 0,
+             "[Match]\nName=*\n\n[Network]\nDNS=192.0.2.1\n\n"
+             "[Address]\nAddress=192.0.2.10/24\n"),
+            ("DHCP= yes\n", 0, dhcp),
             ("DHCP=no\n", 2, None),
             ("ADDRESS=192.0.2.10\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.999/24\nDNS=192.0.2.1\n", 2, None),

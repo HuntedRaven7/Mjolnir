@@ -300,6 +300,8 @@ static int parse_network_config(const char *text, struct network_config *out) {
             return 0;
         *eq = '\0';
         const char *value = eq + 1;
+        while (*value == ' ' || *value == '\t')
+            value++;
         const char *key = buf + start;
         if (!strcmp(key, "DHCP")) {
             if (out->dhcp || strcmp(value, "yes"))

@@ -46,6 +46,8 @@ def valid_network_config(text: str) -> bool:
         return set(fields) == {"DHCP"}
     if "DHCP" in fields or "ADDRESS" not in fields or "DNS" not in fields:
         return False
+    if "/" not in fields["ADDRESS"]:
+        return False
     try:
         address = ipaddress.ip_interface(fields["ADDRESS"])
         ipaddress.ip_address(fields["DNS"])
