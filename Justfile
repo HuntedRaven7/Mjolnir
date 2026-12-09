@@ -97,6 +97,7 @@ test-static:
     python3 tests/test_static_list.py
     python3 tests/test_update_pins.py
     python3 tests/test_pins.py
+    python3 tests/test_storage_manifests.py
     python3 tests/test_provisioning_contract.py
     python3 tests/test_secureboot_fixtures.py
     python3 tests/test_ci_secureboot_keys.py

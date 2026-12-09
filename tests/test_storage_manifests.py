@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Check that the shipped claims bind to local PVs on the encrypted state mount."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STORAGE = ROOT / "files/manifests/storage"
+KUBESTELLAR = ROOT / "files/manifests/kubestellar"
+CLASS = "mjolnir-local"
+
+
+def documents(path: Path) -> list[str]:
+    return [part for part in re.split(r"(?m)^---\s*$", path.read_text()) if part.strip()]
+
+
+def kind(doc: str) -> str:
+    match = re.search(r"(?m)^kind:\s*(\S+)", doc)
+    return match.group(1) if match else ""
+
+
+def scalar(doc: str, key: str) -> str | None:
+    match = re.search(rf"(?m)^\s*{re.escape(key)}:\s*(\S.*?)\s*$", doc)
+    return match.group(1).strip().strip("'\"") if match else None
+
+
+def name(doc: str) -> str | None:
+    match = re.search(r"(?ms)^metadata:\n(?P<body>(?:[ \t]+.*\n)+)", doc)
+    return scalar(match.group("body"), "name") if match else None
+
+
+def access_modes(doc: str) -> set[str]:
+    inline = re.search(r"(?m)^\s*accessModes:\s*\[([^\]]*)\]", doc)
+    if inline:
+        return set(re.findall(r"\w+", inline.group(1)))
+    block = re.search(r"(?ms)^\s*accessModes:\s*\n(?P<body>(?:\s*-\s*\S.*\n)+)", doc)
+    return set(re.findall(r"(?m)^\s*-\s*(\S+)", block.group("body"))) if block else set()
+
+
+def gib(text: str | None) -> float | None:
+    match = re.search(r"\b(\d+(?:\.\d+)?)\s*Gi\b", text or "")
+    return float(match.group(1)) if match else None
+
+
+def claims() -> list[dict]:
+    found = []
+    for doc in documents(KUBESTELLAR / "10-kubestellar-console.yaml"):
+        if kind(doc) == "PersistentVolumeClaim":
+            found.append({"label": "Console PVC", "name": name(doc), "spec": doc,
+                          "mount": doc, "template": False})
+    for doc in documents(KUBESTELLAR / "20-postgres.yaml"):
+        if kind(doc) == "StatefulSet" and "volumeClaimTemplates:" in doc:
+            block = doc.split("volumeClaimTemplates:", 1)[1]
+            match = re.search(r"(?m)^\s+name:\s*(\S+)", block)
+            found.append({"label": "Postgres data claim", "name": match.group(1),
+                          "spec": block, "mount": doc, "template": True})
+    return found
+
+
+def volumes() -> list[dict]:
+    found = []
+    for path in sorted(STORAGE.glob("*.yaml")):
+        for doc in documents(path):
+            if kind(doc) != "PersistentVolume":
+                continue
+            capacity = re.search(r"(?ms)^  capacity:\s*\n(?P<body>(?:    .*\n)+)", doc)
+            host_path = re.search(r"(?ms)^  hostPath:\s*\n(?P<body>(?:    .*\n)+)", doc)
+            host = host_path.group("body") if host_path else ""
+            found.append({"name": name(doc), "class": scalar(doc, "storageClassName"),
+                          "size": gib(capacity.group("body")) if capacity else None,
+                          "modes": access_modes(doc), "path": scalar(host, "path"),
+                          "type": scalar(host, "type"),
+                          "reclaim": scalar(doc, "persistentVolumeReclaimPolicy")})
+    return found
+
+
+def main() -> int:
+    errors: list[str] = []
+
+    storage_docs = [doc for path in sorted(STORAGE.glob("*.yaml")) for doc in documents(path)]
+    classes = [doc for doc in storage_docs if kind(doc) == "StorageClass"]
+    if len(classes) != 1:
+        errors.append(f"storage manifests: expected one StorageClass, found {len(classes)}")
+    else:
+        sc = classes[0]
+        if name(sc) != CLASS:
+            errors.append(f"StorageClass: name is {name(sc)!r}, expected {CLASS!r}")
+        if scalar(sc, "provisioner") != "kubernetes.io/no-provisioner":
+            errors.append("StorageClass: provisioner is not kubernetes.io/no-provisioner")
+        if scalar(sc, "storageclass.kubernetes.io/is-default-class") != "true":
+            errors.append("StorageClass: not marked as the cluster default")
+
+    mount = (ROOT / "files/config/systemd/var-lib-mjolnir.mount").read_text()
+    state = re.search(r"(?m)^Where=(\S+)", mount)
+    state_path = state.group(1) if state else ""
+    if not state_path or state_path not in (ROOT / "docs/IMPERMANENCE.md").read_text():
+        errors.append("state mount: /var/lib/mjolnir is not the documented MjolnirState path")
+
+    pvs = volumes()
+    seen_paths: set[str] = set()
+    for pv in pvs:
+        label = f"PV {pv['name']}"
+        if pv["class"] != CLASS:
+            errors.append(f"{label}: storageClassName is {pv['class']!r}")
+        if pv["reclaim"] != "Retain":
+            errors.append(f"{label}: reclaim policy is {pv['reclaim']!r}")
+        if pv["type"] != "DirectoryOrCreate":
+            errors.append(f"{label}: hostPath type is {pv['type']!r}")
+        if not pv["path"] or not pv["path"].startswith(state_path + "/"):
+            errors.append(f"{label}: path {pv['path']!r} is outside the state mount")
+        elif pv["path"] in seen_paths:
+            errors.append(f"{label}: duplicate host path {pv['path']}")
+        seen_paths.add(pv["path"])
+        if pv["size"] is None or pv["size"] <= 0:
+            errors.append(f"{label}: missing capacity")
+
+    all_manifests = "\n".join(doc for path in sorted(KUBESTELLAR.glob("*.yaml"))
+                              for doc in documents(path))
+    unmatched = list(pvs)
+    found_claims = claims()
+    if not found_claims:
+        errors.append("no Console PVC or Postgres volumeClaimTemplate found")
+    for claim in found_claims:
+        label = claim["label"]
+        if scalar(claim["spec"], "storageClassName") != CLASS:
+            errors.append(f"{label}: storageClassName is not {CLASS!r}")
+        size = gib(scalar(claim["spec"], "storage"))
+        modes = access_modes(claim["spec"])
+        if size is None or not modes:
+            errors.append(f"{label}: missing storage request or access modes")
+            continue
+        candidates = [pv for pv in unmatched if pv["class"] == CLASS
+                      and pv["size"] is not None and pv["size"] >= size
+                      and modes <= pv["modes"]]
+        if not candidates:
+            errors.append(f"{label}: no unbound PV supplies {size}Gi with {sorted(modes)}")
+            continue
+        unmatched.remove(min(candidates, key=lambda pv: pv["size"]))
+        reference = (f"claimName: {claim['name']}" if not claim["template"]
+                     else re.search(r"(?m)^\s*- name:\s*" + re.escape(claim["name"]) + r"\s*$",
+                                    claim["mount"]))
+        if not reference:
+            errors.append(f"{label}: no workload volume uses {claim['name']!r}")
+        if not claim["template"] and f"claimName: {claim['name']}" not in all_manifests:
+            errors.append(f"{label}: claim is not referenced by any shipped workload")
+
+    bst = (ROOT / "elements/k8s/manifests.bst").read_text()
+    target = 'cp /manifests/storage/*.yaml "${root}/usr/share/mjolnir/manifests/kubestellar/"'
+    if target not in bst:
+        errors.append("elements/k8s/manifests.bst: storage manifests are not installed")
+    apply = (ROOT / "src/mjolnir.c").read_text()
+    dirs = re.search(r"const char \*dirs\[\] = \{(?P<body>.*?)\};", apply, re.DOTALL)
+    if not dirs or 'MANIFEST_DIR "/kubestellar"' not in dirs.group("body"):
+        errors.append("mjolnir-apply: kubestellar directory is not applied")
+    if not list(STORAGE.glob("*.yaml")):
+        errors.append("storage manifests: no files to install")
+
+    if errors:
+        print("Storage manifest checks FAILED:", file=sys.stderr)
+        for error in errors:
+            print(f"  - {error}", file=sys.stderr)
+        return 1
+    print("Storage manifest checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
