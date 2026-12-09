@@ -198,9 +198,12 @@ def main() -> int:
     # The enroll VM must be kept alive until cryptenroll has bound the slot.
     require(boot, 'boot_case "$label-enroll" "$cd/enroll.log" "$cd" "$NEEDLE_ENROLL"',
             "enrollment-gated enroll boot")
-    # The cases start from a disk whose encrypted state partition already
-    # exists; otherwise repart creates it after cryptsetup has timed out.
-    require(boot, "provision_state_partition", "state partition provisioning")
+    # The guest creates the state partition on first boot. A host-side
+    # workaround would hide a regression in the initramfs repart path.
+    if "provision_state_partition" in boot:
+        errors.append("boot test still provisions MjolnirState on the host")
+    disk_conf = "files/config/systemd/systemd-repart.service.d/10-mjolnir-disk.conf"
+    require(disk_conf, "/dev/disk/by-partlabel/EFI-SYSTEM", "repart disk anchor")
     # volatile /etc is seeded from factory /etc: the mount and the unlock
     # needle must be in their target wants before transactions are computed.
     files_bst = "elements/config/files.bst"

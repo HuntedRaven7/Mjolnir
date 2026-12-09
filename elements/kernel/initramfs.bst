@@ -18,6 +18,9 @@ build-depends:
 # dracut's crypt module depends on dm, whose check requires dmsetup. FSDK's
 # cryptsetup element ships only libdevmapper; lvm2.bst provides the binary.
 - freedesktop-sdk.bst:components/lvm2.bst
+# systemd-repart creates the encrypted state partition with Format=btrfs and
+# invokes mkfs.btrfs in the initramfs.
+- freedesktop-sdk.bst:components/btrfs-progs.bst
 - freedesktop-sdk.bst:components/tpm2-tss.bst
 - freedesktop-sdk.bst:components/linux.bst
 - freedesktop-sdk.bst:components/linux-firmware.bst
@@ -80,6 +83,31 @@ config:
     mkdir -p /usr/lib/systemd/system/cryptsetup.target.wants
     ln -sf /usr/lib/systemd/system/mjolnir-state-enroll.service \
       /usr/lib/systemd/system/cryptsetup.target.wants/mjolnir-state-enroll.service
+    # systemd-repart must create MjolnirState before the initrd reads crypttab
+    # and starts cryptsetup. Stage the compiled tool, the image's own repart.d
+    # definitions and ordering drop-ins. The device comes from the ESP label.
+    repart_bin=$(command -v systemd-repart)
+    test -n "${repart_bin}" || { echo "systemd-repart is missing" >&2; exit 1; }
+    if [ "${repart_bin}" != /usr/bin/systemd-repart ]; then
+      install -Dm755 "${repart_bin}" /usr/bin/systemd-repart
+    fi
+    mkfs_bin=$(command -v mkfs.btrfs)
+    test -n "${mkfs_bin}" || { echo "mkfs.btrfs is missing" >&2; exit 1; }
+    if [ "${mkfs_bin}" != /usr/bin/mkfs.btrfs ]; then
+      install -Dm755 "${mkfs_bin}" /usr/bin/mkfs.btrfs
+    fi
+    install -Dm644 /config/repart.d/10-mjolnir-esp.conf \
+      /usr/lib/repart.d/10-mjolnir-esp.conf
+    install -Dm644 /config/repart.d/20-mjolnir-state.conf \
+      /usr/lib/repart.d/20-mjolnir-state.conf
+    install -d /usr/lib/systemd/system/cryptsetup.target.d
+    cat > /usr/lib/systemd/system/cryptsetup.target.d/10-mjolnir-repart.conf <<'EOF'
+    [Unit]
+    Requires=systemd-repart.service
+    After=systemd-repart.service
+    EOF
+    install -Dm644 /config/systemd/systemd-repart.service.d/10-mjolnir-disk.conf \
+      /usr/lib/systemd/system/systemd-repart.service.d/10-mjolnir-disk.conf
     esc=$(printf '%s' '\x2d')
     install -Dm644 "/config/systemd/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf" \
       "/usr/lib/systemd/system/systemd-cryptsetup@mjolnir${esc}state.service.d/10-mjolnir-failure.conf"
@@ -142,8 +170,10 @@ config:
         exit 1
       }
     done
-    # Prove the composefs root setup is sealed into the initramfs.
-    for f in bootc-root-setup.service initramfs-setup 10-after-bootc.conf; do
+    # Prove the root setup and first-boot repart artifacts are in the initramfs.
+    for f in bootc-root-setup.service initramfs-setup 10-after-bootc.conf \
+             systemd-repart systemd-repart.service 10-mjolnir-repart.conf \
+             mkfs.btrfs 10-mjolnir-disk.conf 10-mjolnir-esp.conf 20-mjolnir-state.conf; do
       lsinitrd /initramfs.img | grep -q "$f" || {
         echo "initramfs is missing $f" >&2
         exit 1

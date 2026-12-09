@@ -128,9 +128,9 @@ disk size="32G":
       "{{image_name}}:{{image_tag}}" \
     bootc install to-disk --composefs-backend --via-loopback /data/build/bootable.raw \
       --filesystem btrfs --wipe --bootloader systemd --run-repart
-    # --run-repart makes bootc plan the disk from the image's repart.d layout.
-    # No --karg: a sealed UKI carries its cmdline in the signed .cmdline
-    # section, and bootc rejects install-time kargs.
+    # --run-repart applies the image repart.d layout so MjolnirState can be
+    # created before cryptsetup. No --karg: a sealed UKI carries its cmdline
+    # in the signed .cmdline section, and bootc rejects install-time kargs.
 
 # Full install + OVMF boot proof. Requires root, KVM, QEMU and OVMF.
 boot-test:

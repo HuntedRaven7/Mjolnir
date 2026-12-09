@@ -276,44 +276,6 @@ GRACE="${GRACE_SECONDS:-10}"
 CASE_LOOPS=()
 CASE_QEMU_PIDS=()
 
-# bootc --run-repart leaves MjolnirState for systemd-repart on first boot, and
-# repart only runs after switch-root. The initramfs cryptsetup has already
-# timed out by then, so a first boot never mounts state and the unlock needle
-# cannot fire. Apply the image's own repart.d definition to the installed disk
-# on the host instead: this creates the empty-key LUKS2 partition that each
-# case then enrolls with the signed fixture on its first boot.
-provision_state_partition() {
-  local defs="$WORK/repart-state" loop part found=0
-  echo "==> provisioning MjolnirState from the image's repart.d definition"
-  mkdir -p "$defs"
-  sudo podman cp "mjolnir-boot-src:/usr/lib/repart.d/20-mjolnir-state.conf" \
-    "$defs/" || fail "cannot copy the image's MjolnirState definition"
-  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
-    fail "cannot attach the installed disk for provisioning"
-  CASE_LOOPS+=("$loop")
-  # On a loop-backed disk repart defaults to dry-run; require it to apply.
-  # No --key-file: systemd-repart then uses the empty key (documented behavior
-  # of Encrypt=key-file), exactly as it does on the image's first boot. The
-  # cases below prove the guest can actually unlock it with try-empty-password.
-  sudo systemd-repart --definitions="$defs" --dry-run=no --discard=no \
-    "$loop" || fail "systemd-repart could not provision MjolnirState"
-  # The partition table changed underneath the loop device: reattach so the
-  # new partition node exists before the check below.
-  sudo losetup -d "$loop" || true
-  loop=$(sudo losetup -f --show -P "$WORK/disk.raw") || \
-    fail "cannot reattach the provisioned disk"
-  CASE_LOOPS+=("$loop")
-  for part in "${loop}"p*; do
-    [ -b "$part" ] || continue
-    [ "$(sudo blkid -o value -s PARTLABEL "$part" 2>/dev/null || true)" = "MjolnirState" ] || continue
-    found=1
-    [ "$(sudo blkid -p -o value -s TYPE "$part" 2>/dev/null || true)" = "crypto_LUKS" ] || \
-      fail "MjolnirState is not a LUKS2 partition"
-  done
-  [ "$found" -eq 1 ] || fail "systemd-repart did not create MjolnirState"
-  pass "MjolnirState provisioned from the image's repart.d definition"
-}
-
 # Surface guest-side errors in the CI annotation, not just the job log tail.
 log_diagnostics() {
   tr '\r' '\n' < "$1" 2>/dev/null | \
@@ -474,7 +436,6 @@ secureboot_cases() {
   fi
   need "$SWTPM"
   need "$SWTPM_SETUP"
-  provision_state_partition
 
   for label in signed unknown; do
     cd="$WORK/secureboot-$label"
