@@ -144,16 +144,20 @@ TPM persistent handle and its public key from the
 the SHA-256 PCR selection reported in `pcrValues` plus a fresh nonce; the helper
 publishes the AK public key as PEM, the marshalled `TPMS_ATTEST` and the raw
 signature as base64. The verifier checks the signature against that AK and
-binds the quote's PCR digest to the reported PCR values. Without the
-provisioned AK or a working TPM, no quote is emitted and the report cannot reach
-`verified: true`. The verifier rejects software reports. No shell or
-interpreter is used in the image.
+binds the quote's PCR digest to the reported PCR values. The report also
+carries a base64 `nonce` and an ISO 8601 UTC `timestamp`. The helper binds the
+nonce into the signed quote's `extraData`. The verifier rejects a quote whose
+`extraData` differs from the report nonce or whose timestamp is outside
+`--max-age`, five minutes by default. Without the provisioned AK or a working
+TPM, no quote is emitted and the report cannot reach `verified: true`. The
+verifier rejects software reports. No shell or interpreter is used in the image.
 
 ### Verifying a report
 
 `scripts/verify-attestation.py` runs on the verifier host, never on the node.
 It compares a report with pinned release values: composefs digest, UKI PE hash,
-image digest and PCR 11. It accepts only `tpm2` reports with a signed quote.
+image digest and PCR 11. It accepts only `tpm2` reports with a signed quote
+and a fresh nonce.
 The quote's AK must be pinned in the directory passed to `--ak-inventory`.
 The script prints a JSON verdict. `--patch-node` writes that verdict to
 `status.attestation.verified` with `kubectl`:
@@ -165,6 +169,7 @@ python3 scripts/verify-attestation.py --report report.json \
   --expect-image-digest "$IMAGE_DIGEST" \
   --expect-pcr11 "$PCR11" --expect-method tpm2 \
   --ak-inventory "$AK_INVENTORY" \
+  --max-age 300 \
   --patch-node mjolnir-1
 ```
 
@@ -173,6 +178,14 @@ expectations still validates the report shape, the `tpm2` method and the
 pinned AK. A software report or a report without a pinned AK gets
 `verified: false`. The node never sets `verified`. The CRD schema allows that
 field only for the verifier.
+
+The scheduled `.github/workflows/attest.yml` runs this check off the image.
+`scripts/verify-fleet-attestation.py` lists MjolnirNode CRDs with kubectl,
+reads the `mjolnir.kubestellar.io/attestation` annotation on each node, calls
+the verifier with pinned values from repository variables and the AK
+inventory from a secret, then patches `status.attestation` with the verdict,
+reason and evidence. It fails closed when a node has no report, the verifier
+rejects it, or a patch fails.
 
 ## Encrypted state and signed PCR 11 policy
 
@@ -252,9 +265,9 @@ match. This is a weekly CI check.
 
 ## Golden image diff
 
-On every push to `testing`, `build.yml` emits a `/usr` file-list diff between
-the previously published `:testing` image and the new build
-(`scripts/image-diff.sh`, run before the push so the old image is still the
-baseline). It is written to the job summary and uploaded as the
-`mjolnir-image-diff` artifact. It does not run on pull requests. Volatile paths
-(`machine-id`, `resolv.conf`, logs, `run`, whiteouts) are excluded.
+On every push to `testing` and on every pull request, `build.yml` emits a
+`/usr` file-list diff against the previously published `:testing` image
+(`scripts/image-diff.sh`). Push builds run the script before the push, so the
+old image is still the baseline. The diff is written to the job summary and
+uploaded as the `mjolnir-image-diff` artifact. Volatile paths (`machine-id`,
+`resolv.conf`, logs, `run`, whiteouts) are excluded.

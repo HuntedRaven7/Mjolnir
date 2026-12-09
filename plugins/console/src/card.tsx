@@ -57,6 +57,7 @@ function MjolnirFleetCard() {
               <th className="p-1">Reboot</th>
               <th className="p-1">WiFi</th>
               <th className="p-1">Varlink</th>
+              <th className="p-1">Attestation</th>
               <th className="p-1">Last check</th>
             </tr>
           </thead>
@@ -64,6 +65,7 @@ function MjolnirFleetCard() {
             {items.map((item, idx) => {
               const s = item.status || {}
               const w = s.wifi || {}
+              const a = s.attestation || {}
               return (
                 <tr key={item.name || idx} className="border-b border-border/50">
                   <td className="p-1 font-mono">{item.name}</td>
@@ -73,6 +75,10 @@ function MjolnirFleetCard() {
                   <td className="p-1">{badge(s.rebootRequired === true, 'text-green-400', 'bg-red-900/40 text-red-300')}</td>
                   <td className="p-1">{w.ssid ? (w.ssid + ' / ' + (w.state || '-') + ' / ' + (w.signal || '-')) : 'none'}</td>
                   <td className="p-1 font-mono text-2xs">{(item.spec && item.spec.varlinkEndpoint) || '-'}</td>
+                  <td className="p-1 text-2xs" title={a.reason || ''}>
+                    <span className={a.verified === true ? 'text-green-400' : a.verified === false ? 'text-red-400' : 'text-muted-foreground'}>{a.verified === true ? 'PASS' : a.verified === false ? 'FAIL' : 'PENDING'}</span>
+                    {a.reason ? <div className="max-w-[12rem] truncate text-red-400">{a.reason}</div> : null}
+                  </td>
                   <td className="p-1 text-2xs">{s.lastCheck || '-'}</td>
                 </tr>
               )

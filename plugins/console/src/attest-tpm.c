@@ -145,10 +145,12 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
         goto done;
     }
 
+    char *nonce_b64 = b64_encode(qualifying.buffer, qualifying.size);
     char *att_b64 = b64_encode(quoted.attestationData, quoted.size);
     char *sig_b64 = b64_encode(sig->buffer, sig->size);
-    if (!att_b64 || !sig_b64) {
+    if (!nonce_b64 || !att_b64 || !sig_b64) {
         quote_error("encoding", 0);
+        free(nonce_b64);
         free(att_b64);
         free(sig_b64);
         goto done;
@@ -160,8 +162,10 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
                            json_object_new_string(att_b64));
     json_object_object_add(quote, "signatureBase64",
                            json_object_new_string(sig_b64));
+    json_object_object_add(root, "nonce", json_object_new_string(nonce_b64));
     json_object_object_add(root, "quote", quote);
 
+    free(nonce_b64);
     free(att_b64);
     free(sig_b64);
 

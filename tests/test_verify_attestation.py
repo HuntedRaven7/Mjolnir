@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "verify-attestation.py"
@@ -22,9 +23,14 @@ EXPECTATIONS = (
     "--expect-image-digest", "sha256:" + "c" * 64,
     "--expect-pcr11", PCRS["11"],
 )
+NONCE = bytes(range(32))
 
 
-def attestation(pcrs: dict[str, str]) -> bytes:
+def stamp(offset: timedelta = timedelta(0)) -> str:
+    return (datetime.now(timezone.utc) + offset).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def attestation(pcrs: dict[str, str], nonce: bytes) -> bytes:
     """Marshal a TPMS_ATTEST QUOTE over the selected SHA256 PCRs."""
     indices = sorted(int(k) for k in pcrs)
     select = bytearray(indices[-1] // 8 + 1)
@@ -34,7 +40,8 @@ def attestation(pcrs: dict[str, str]) -> bytes:
         b"".join(bytes.fromhex(pcrs[str(i)]) for i in indices)
     ).digest()
     blob = b"\x00\x04\xffTCG" + struct.pack(">H", 0x8018)
-    blob += b"\x00\x00" * 2
+    blob += b"\x00\x00"  # qualifiedSigner
+    blob += struct.pack(">H", len(nonce)) + nonce  # extraData
     blob += struct.pack(">QII", 0, 0, 0) + b"\x01" + struct.pack(">Q", 0)
     blob += struct.pack(">I", 1) + struct.pack(">HB", 0x000B, len(select))
     return blob + bytes(select) + struct.pack(">H", len(digest)) + digest
@@ -78,7 +85,7 @@ def main() -> int:
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        quote = sign_quote(directory, "ak", attestation(PCRS))
+        quote = sign_quote(directory, "ak", attestation(PCRS, NONCE))
         inventory = directory / "inventory"
         inventory.mkdir()
         (inventory / "ak.pem").write_text(quote["akPublicKeyPem"])
@@ -93,6 +100,8 @@ def main() -> int:
             "pcrValues": dict(PCRS),
             "eventLogHashSha256": "d" * 64,
             "quote": quote,
+            "nonce": base64.b64encode(NONCE).decode(),
+            "timestamp": stamp(),
         }
         bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
         bad_sig[0] ^= 1
@@ -106,6 +115,15 @@ def main() -> int:
             ("tpm2 report with an empty inventory", report, empty_inventory, 1, False),
             ("tpm2 report with a bad quote",
              {**report, "quote": bad_quote}, inventory, 1, False),
+            ("tpm2 report with a mismatched nonce",
+             {**report, "nonce": base64.b64encode(b"x" * 32).decode()},
+             inventory, 1, False),
+            ("tpm2 report without a nonce",
+             {k: v for k, v in report.items() if k != "nonce"},
+             inventory, 1, False),
+            ("tpm2 report with a stale timestamp",
+             {**report, "timestamp": stamp(timedelta(hours=-1))},
+             inventory, 1, False),
         )
         for label, case, ak_dir, expected_rc, expected_verified in cases:
             rc, result = verdict(case, ak_dir)

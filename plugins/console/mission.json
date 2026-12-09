@@ -55,14 +55,14 @@
       {
         "id": "step-04-upgrade",
         "title": "Queue a bootc update without rebooting",
-        "description": "Download and stage a new image; the node reports updateAvailable=true after staging.",
+        "description": "Upgrade starts mjolnir-upgrade.service and returns; the unit stages the image while BootcStatus reports progress.",
         "commands": [
           "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.Upgrade '{}'",
-          "kubectl get mjolnirnode NODE -o jsonpath='{.status.updateAvailable}'"
+          "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.BootcStatus '{}'"
         ],
         "validation": {
-          "command": "kubectl get mjolnirnode NODE -o jsonpath='{.status.pendingDeployment}'",
-          "expected": "the staged image reference"
+          "command": "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.BootcStatus '{}' | jq -r '.status.staged.image'",
+          "expected": "the staged image reference once the unit finishes"
         }
       },
       {
