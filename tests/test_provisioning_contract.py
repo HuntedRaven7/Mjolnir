@@ -40,7 +40,7 @@ def check_credentials() -> list[str]:
     errors: list[str] = []
     psk = "ab" * 32
     digest = "sha256:" + "cd" * 32
-    network = "ADDRESS=192.0.2.10/24\nDNS=192.0.2.1\n"
+    network = "  ADDRESS=192.0.2.10/24\n\tDNS=192.0.2.1\n"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "cred"
         config = Path(tmp) / "network.conf"
@@ -209,6 +209,10 @@ def check_network() -> list[str]:
              "[Address]\nAddress=192.0.2.10/24\n"),
             ("ADDRESS=2001:db8::10/64\nGATEWAY=2001:db8::1\nDNS=2001:db8::53\n", 0,
              "Gateway=2001:db8::1\n\n[Address]\nAddress=2001:db8::10/64\n"),
+            ("  DHCP=yes\n", 0, dhcp),
+            ("\tADDRESS=192.0.2.10/24\n  DNS=192.0.2.1\n", 0,
+             "[Match]\nName=*\n\n[Network]\nDNS=192.0.2.1\n\n"
+             "[Address]\nAddress=192.0.2.10/24\n"),
             ("DHCP=no\n", 2, None),
             ("ADDRESS=192.0.2.10\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.999/24\nDNS=192.0.2.1\n", 2, None),
@@ -237,10 +241,16 @@ def check_auto_upgrade() -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         harness = Path(tmp) / "auto-upgrade.c"
         harness.write_text(
-            f'#define main mjolnir_unused_main\n#include "{source}"\n#undef main\n'
+            "static const char *reload0, *reload1;\n"
+            "#define main mjolnir_unused_main\n"
+            f'#include "{source}"\n'
+            "#undef main\n"
             "int main(int argc, char **argv) {\n"
             "    (void)argc;\n"
+            "    reload0 = RELOAD_ARGV[0];\n"
+            "    reload1 = RELOAD_ARGV[1];\n"
             "    ensure_timer_link(argv[1], argv[2], argv[3], !strcmp(argv[4], \"true\"));\n"
+            "    printf(\"%s %s\\n\", reload0, reload1);\n"
             "    return 0;\n"
             "}\n"
         )
@@ -267,6 +277,8 @@ def check_auto_upgrade() -> list[str]:
         result = run("true")
         if result.returncode or not link.is_symlink() or os.readlink(link) != target:
             errors.append("auto-upgrade did not create the timer wants symlink")
+        if result.stdout.strip() != "/usr/bin/systemctl daemon-reload":
+            errors.append("auto-upgrade did not request a systemd daemon-reload")
         result = run("true")
         if result.returncode or not link.is_symlink() or os.readlink(link) != target:
             errors.append("auto-upgrade is not idempotent")
@@ -281,6 +293,11 @@ def check_auto_upgrade() -> list[str]:
         result = run("false")
         if result.returncode:
             errors.append("auto-upgrade false is not idempotent")
+    helper = source.read_text()
+    for needle in ("run(RELOAD_ARGV)",
+                   "activate_timer(UPGRADE_WANTS, UPGRADE_LINK, UPGRADE_TARGET, enabled)"):
+        if needle not in helper:
+            errors.append(f"mjolnir.c: auto-upgrade is not wired to daemon-reload: {needle}")
     return errors
 
 

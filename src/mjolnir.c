@@ -289,29 +289,33 @@ static int parse_network_config(const char *text, struct network_config *out) {
         while (raw && (buf[raw - 1] == '\r' || buf[raw - 1] == ' ' ||
                        buf[raw - 1] == '\t'))
             buf[--raw] = '\0';
+        size_t start = 0;
+        while (start < raw && (buf[start] == ' ' || buf[start] == '\t'))
+            start++;
         line = end ? end + 1 : line + len;
-        if (!raw || buf[0] == '#')
+        if (start == raw || buf[start] == '#')
             continue;
-        char *eq = strchr(buf, '=');
+        char *eq = strchr(buf + start, '=');
         if (!eq)
             return 0;
         *eq = '\0';
         const char *value = eq + 1;
-        if (!strcmp(buf, "DHCP")) {
+        const char *key = buf + start;
+        if (!strcmp(key, "DHCP")) {
             if (out->dhcp || strcmp(value, "yes"))
                 return 0;
             out->dhcp = 1;
-        } else if (!strcmp(buf, "ADDRESS")) {
+        } else if (!strcmp(key, "ADDRESS")) {
             if (*out->address || strlen(value) >= sizeof(out->address) ||
                 !valid_address(value))
                 return 0;
             strcpy(out->address, value);
-        } else if (!strcmp(buf, "GATEWAY")) {
+        } else if (!strcmp(key, "GATEWAY")) {
             if (*out->gateway || strlen(value) >= sizeof(out->gateway) ||
                 !valid_ip(value))
                 return 0;
             strcpy(out->gateway, value);
-        } else if (!strcmp(buf, "DNS")) {
+        } else if (!strcmp(key, "DNS")) {
             if (*out->dns || strlen(value) >= sizeof(out->dns) ||
                 !valid_ip(value))
                 return 0;
@@ -412,6 +416,18 @@ static void ensure_timer_link(const char *dir, const char *link,
         die("symlink mjolnir-upgrade.timer");
 }
 
+static const char *const RELOAD_ARGV[] = {
+    "/usr/bin/systemctl", "daemon-reload", NULL
+};
+
+// The manager does not see a new wants link until it reloads, so do this
+// before timers.target enters the boot transaction.
+static void activate_timer(const char *dir, const char *link,
+                           const char *target, int enabled) {
+    ensure_timer_link(dir, link, target, enabled);
+    run(RELOAD_ARGV);
+}
+
 static int cmd_auto_upgrade(void) {
     char value[32] = {0};
     int enabled = 0;
@@ -420,7 +436,7 @@ static int cmd_auto_upgrade(void) {
             die("invalid mjolnir.auto-upgrade credential");
         enabled = !strcmp(value, "true");
     }
-    ensure_timer_link(UPGRADE_WANTS, UPGRADE_LINK, UPGRADE_TARGET, enabled);
+    activate_timer(UPGRADE_WANTS, UPGRADE_LINK, UPGRADE_TARGET, enabled);
     return 0;
 }
 
