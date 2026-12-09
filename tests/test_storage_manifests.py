@@ -23,8 +23,13 @@ def kind(doc: str) -> str:
 
 
 def scalar(doc: str, key: str) -> str | None:
-    match = re.search(rf"(?m)^\s*{re.escape(key)}:\s*(\S.*?)\s*$", doc)
-    return match.group(1).strip().strip("'\"") if match else None
+    match = re.search(rf"(?m)^\s*{re.escape(key)}:\s*(.*?)\s*$", doc)
+    if not match:
+        return None
+    value = match.group(1).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value or None
 
 
 def name(doc: str) -> str | None:
@@ -90,8 +95,8 @@ def main() -> int:
             errors.append(f"StorageClass: name is {name(sc)!r}, expected {CLASS!r}")
         if scalar(sc, "provisioner") != "kubernetes.io/no-provisioner":
             errors.append("StorageClass: provisioner is not kubernetes.io/no-provisioner")
-        if scalar(sc, "storageclass.kubernetes.io/is-default-class") != "true":
-            errors.append("StorageClass: not marked as the cluster default")
+        if "storageclass.kubernetes.io/is-default-class" in sc:
+            errors.append("StorageClass: a default class would add a class to the Postgres claim")
 
     mount = (ROOT / "files/config/systemd/var-lib-mjolnir.mount").read_text()
     state = re.search(r"(?m)^Where=(\S+)", mount)
@@ -103,7 +108,8 @@ def main() -> int:
     seen_paths: set[str] = set()
     for pv in pvs:
         label = f"PV {pv['name']}"
-        if pv["class"] != CLASS:
+        pv_class = pv["class"] or ""
+        if pv_class not in (CLASS, ""):
             errors.append(f"{label}: storageClassName is {pv['class']!r}")
         if pv["reclaim"] != "Retain":
             errors.append(f"{label}: reclaim policy is {pv['reclaim']!r}")
@@ -116,6 +122,17 @@ def main() -> int:
         seen_paths.add(pv["path"])
         if pv["size"] is None or pv["size"] <= 0:
             errors.append(f"{label}: missing capacity")
+    if not any((pv["class"] or "") == "" for pv in pvs):
+        errors.append("storage manifests: no empty-class PV for the unmodified Postgres claim")
+
+    for path in sorted(ROOT.glob("files/manifests/**/*.yaml")):
+        for doc in documents(path):
+            if kind(doc) != "StatefulSet" or "volumeClaimTemplates:" not in doc:
+                continue
+            block = doc.split("volumeClaimTemplates:", 1)[1]
+            if re.search(r"(?m)^\s*storageClassName\s*:", block):
+                errors.append(
+                    f"{path.relative_to(ROOT)}: StatefulSet template sets storageClassName")
 
     all_manifests = "\n".join(doc for path in sorted(KUBESTELLAR.glob("*.yaml"))
                               for doc in documents(path))
@@ -125,14 +142,16 @@ def main() -> int:
         errors.append("no Console PVC or Postgres volumeClaimTemplate found")
     for claim in found_claims:
         label = claim["label"]
-        if scalar(claim["spec"], "storageClassName") != CLASS:
-            errors.append(f"{label}: storageClassName is not {CLASS!r}")
+        claim_class = scalar(claim["spec"], "storageClassName") or ""
+        expected_class = "" if claim["template"] else CLASS
+        if claim_class != expected_class:
+            errors.append(f"{label}: class {claim_class!r}, expected {expected_class!r}")
         size = gib(scalar(claim["spec"], "storage"))
         modes = access_modes(claim["spec"])
         if size is None or not modes:
             errors.append(f"{label}: missing storage request or access modes")
             continue
-        candidates = [pv for pv in unmatched if pv["class"] == CLASS
+        candidates = [pv for pv in unmatched if (pv["class"] or "") == claim_class
                       and pv["size"] is not None and pv["size"] >= size
                       and modes <= pv["modes"]]
         if not candidates:

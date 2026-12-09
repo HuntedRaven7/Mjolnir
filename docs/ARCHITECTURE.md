@@ -150,7 +150,7 @@ config and the kubeadm `InitConfiguration` live under `files/kubernetes/`.
 
 ### Workload storage
 
-The `mjolnir-local` StorageClass is the cluster default. It uses `kubernetes.io/no-provisioner` with two static PVs under `/var/lib/mjolnir/kubernetes/`, inside the encrypted `MjolnirState` mount. Kubernetes creates each directory on first use. The Console PVC and the KubeFlex Postgres claim name `mjolnir-local` explicitly, so binding does not depend on apply order. A `hostPath` volume stays on the node that creates it. Moving a claim to another node needs a data copy.
+The `mjolnir-local` StorageClass uses `kubernetes.io/no-provisioner` with two static PVs under `/var/lib/mjolnir/kubernetes/`, inside the encrypted `MjolnirState` mount. Kubernetes creates each directory on first use. The Console PVC names `mjolnir-local`. The KubeFlex Postgres claim has no class because StatefulSet `volumeClaimTemplates` are immutable; it binds to a third PV with `storageClassName: ""`. The class is not marked default, so admission does not add a class to the Postgres claim. A `hostPath` volume stays on the node that creates it. Moving a claim to another node needs a data copy.
 
 ## 7. KubeStellar
 

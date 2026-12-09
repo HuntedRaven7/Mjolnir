@@ -5,8 +5,6 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: mjolnir-local
-  annotations:
-    storageclass.kubernetes.io/is-default-class: "true"
 provisioner: kubernetes.io/no-provisioner
 volumeBindingMode: Immediate
 reclaimPolicy: Retain
@@ -39,4 +37,20 @@ spec:
   storageClassName: mjolnir-local
   hostPath:
     path: /var/lib/mjolnir/kubernetes/mjolnir-state-0002
+    type: DirectoryOrCreate
+
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mjolnir-state-0003
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/mjolnir/kubernetes/mjolnir-state-0003
     type: DirectoryOrCreate
