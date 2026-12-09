@@ -20,7 +20,7 @@ VERIFIER = ROOT / "scripts" / "verify-attestation.py"
 FLEET_C = ROOT / "plugins" / "console" / "src" / "fleet.c"
 
 ANNOTATION = "mjolnir.kubestellar.io/attestation"
-NONCE = bytes(range(32))
+
 PCRS = {"0": "1" * 64, "11": "d" * 64}
 PINS = {
     "EXPECT_COMPOSEFS": "a" * 64,
@@ -40,7 +40,7 @@ def stamp(offset: timedelta = timedelta(0)) -> str:
 
 
 def attestation(nonce: bytes) -> bytes:
-    """Marshal a TPMS_ATTEST QUOTE whose extraData is the report nonce."""
+    """Marshal a TPMS_ATTEST QUOTE whose extraData is the signed timestamp."""
     indices = sorted(int(k) for k in PCRS)
     select = bytearray(indices[-1] // 8 + 1)
     for index in indices:
@@ -148,25 +148,36 @@ def upgrade_contract(errors: list[str]) -> None:
             errors.append(f"Upgrade still blocks on {forbidden}")
     if '"io.mjolnir.Fleet.BootcStatus"' not in fleet:
         errors.append("BootcStatus is no longer available for progress")
+    mission = json.loads((ROOT / "plugins" / "console" / "mission.json").read_text())
+    step = next((s for s in mission["mission"]["steps"]
+                 if s.get("id") == "step-04-upgrade"), None)
+    commands = json.dumps(step) if step else ""
+    if ".status.staged.image.image.image" not in commands:
+        errors.append("mission Upgrade validation does not read the staged image reference")
 
 
 def main() -> int:
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        quote = sign_quote(directory, attestation(NONCE))
+        fresh = stamp()
+        quote = sign_quote(directory, attestation(fresh.encode()))
         inventory = directory / "inventory"
         inventory.mkdir()
         (inventory / "node.pem").write_text(quote["akPublicKeyPem"])
         kubectl = make_kubectl(directory)
 
-        valid = report(quote, NONCE, stamp())
+        earlier = stamp(timedelta(seconds=-30))
+        stale_ts = stamp(timedelta(hours=-1))
+        valid = report(quote, fresh.encode(), fresh)
         cases = (
             ("valid node", valid, 0, True, None),
-            ("nonce mismatch",
-             report(quote, b"x" * 32, valid["timestamp"]), 1, False, "extraData"),
+            ("replayed quote with a fresh timestamp",
+             report(quote, earlier.encode(), earlier), 1, False, "extraData"),
+            ("fresh timestamp outside the signed quote",
+             report(quote, fresh.encode(), earlier), 1, False, "does not bind"),
             ("stale timestamp",
-             report(quote, NONCE, stamp(timedelta(hours=-1))), 1, False, "timestamp"),
+             report(quote, stale_ts.encode(), stale_ts), 1, False, "timestamp"),
             ("no published report", None, 1, False, "no report"),
         )
         for label, report_obj, expected_rc, expected_verified, needle in cases:

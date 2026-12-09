@@ -23,11 +23,12 @@ EXPECTATIONS = (
     "--expect-image-digest", "sha256:" + "c" * 64,
     "--expect-pcr11", PCRS["11"],
 )
-NONCE = bytes(range(32))
+
 
 
 def stamp(offset: timedelta = timedelta(0)) -> str:
     return (datetime.now(timezone.utc) + offset).strftime("%Y-%m-%dT%H:%M:%SZ")
+FRESH = stamp()
 
 
 def attestation(pcrs: dict[str, str], nonce: bytes) -> bytes:
@@ -85,7 +86,7 @@ def main() -> int:
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        quote = sign_quote(directory, "ak", attestation(PCRS, NONCE))
+        quote = sign_quote(directory, "ak", attestation(PCRS, FRESH.encode()))
         inventory = directory / "inventory"
         inventory.mkdir()
         (inventory / "ak.pem").write_text(quote["akPublicKeyPem"])
@@ -100,12 +101,13 @@ def main() -> int:
             "pcrValues": dict(PCRS),
             "eventLogHashSha256": "d" * 64,
             "quote": quote,
-            "nonce": base64.b64encode(NONCE).decode(),
-            "timestamp": stamp(),
+            "nonce": base64.b64encode(FRESH.encode()).decode(),
+            "timestamp": FRESH,
         }
         bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
         bad_sig[0] ^= 1
         bad_quote = {**quote, "signatureBase64": base64.b64encode(bad_sig).decode()}
+        earlier = stamp(timedelta(seconds=-30))
 
         cases = (
             ("valid tpm2 report with a pinned AK", report, inventory, 0, True),
@@ -115,9 +117,15 @@ def main() -> int:
             ("tpm2 report with an empty inventory", report, empty_inventory, 1, False),
             ("tpm2 report with a bad quote",
              {**report, "quote": bad_quote}, inventory, 1, False),
-            ("tpm2 report with a mismatched nonce",
+            ("tpm2 report with a nonce outside the signed quote",
              {**report, "nonce": base64.b64encode(b"x" * 32).decode()},
              inventory, 1, False),
+            ("replayed quote with a fresh timestamp",
+             {**report, "timestamp": earlier,
+              "nonce": base64.b64encode(earlier.encode()).decode()},
+             inventory, 1, False),
+            ("fresh timestamp outside the signed quote",
+             {**report, "timestamp": earlier}, inventory, 1, False),
             ("tpm2 report without a nonce",
              {k: v for k, v in report.items() if k != "nonce"},
              inventory, 1, False),
@@ -131,6 +139,13 @@ def main() -> int:
                 errors.append(f"{label}: rc={rc}, verdict={result}")
             if not expected_verified and not result.get("reasons"):
                 errors.append(f"{label}: no reasons returned")
+            needles = {
+                "replayed quote with a fresh timestamp": "extraData",
+                "fresh timestamp outside the signed quote": "does not bind",
+            }
+            needle = needles.get(label)
+            if needle and needle not in " ".join(result.get("reasons", [])):
+                errors.append(f"{label}: missing {needle!r} in {result}")
 
     if errors:
         print("Attestation fail-closed checks FAILED:", file=sys.stderr)

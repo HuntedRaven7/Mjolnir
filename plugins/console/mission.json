@@ -61,7 +61,7 @@
           "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.BootcStatus '{}'"
         ],
         "validation": {
-          "command": "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.BootcStatus '{}' | jq -r '.status.staged.image'",
+          "command": "varlinkctl call https://NODE:1031/ws/services/io.mjolnir.Fleet io.mjolnir.Fleet.BootcStatus '{}' | jq -r '.status.staged.image.image.image'",
           "expected": "the staged image reference once the unit finishes"
         }
       },

@@ -16,7 +16,7 @@
 
 #include <json-c/json.h>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
+
 #include <tss2/tss2_sys.h>
 #include <tss2/tss2_tctildr.h>
 
@@ -25,7 +25,7 @@
 /* Persistent AK handle and public credential created by provisioning. */
 #define MJOLNIR_AK_HANDLE ((TPMI_DH_OBJECT)0x81000002)
 #define MJOLNIR_AK_PUBLIC "/run/credentials/@system/mjolnir.ak-public.pem"
-#define MJOLNIR_QUOTE_NONCE 32
+
 
 static void quote_error(const char *what, TSS2_RC rc) {
     fprintf(stderr, "mjolnir-fleet: TPM2 quote unavailable: %s (0x%08x)\n",
@@ -59,6 +59,15 @@ static char *b64_encode(const unsigned char *in, size_t len) {
 }
 
 void mjolnir_add_tpm_quote(struct json_object *root) {
+    struct json_object *ts_obj = NULL;
+    const char *timestamp = "";
+    if (json_object_object_get_ex(root, "timestamp", &ts_obj) &&
+        json_object_get_type(ts_obj) == json_type_string)
+        timestamp = json_object_get_string(ts_obj);
+    if (!timestamp || !*timestamp || strlen(timestamp) > 64) {
+        quote_error("timestamp", 0);
+        return;
+    }
     char *pem = read_ak_public();
     if (!pem) {
         quote_error("AK public credential", 0);
@@ -116,12 +125,10 @@ void mjolnir_add_tpm_quote(struct json_object *root) {
         sel.pcrSelections[0].pcrSelect[pcr / 8] |= (BYTE)(1u << (pcr % 8));
     }
 
+    /* extraData is the reported timestamp, so freshness is signed too. */
     TPM2B_DATA qualifying = {0};
-    qualifying.size = MJOLNIR_QUOTE_NONCE;
-    if (RAND_bytes(qualifying.buffer, MJOLNIR_QUOTE_NONCE) != 1) {
-        quote_error("nonce", 0);
-        goto done;
-    }
+    qualifying.size = (UINT16)strlen(timestamp);
+    memcpy(qualifying.buffer, timestamp, qualifying.size);
 
     TPM2B_ATTEST quoted;
     TPMT_SIGNATURE signature;

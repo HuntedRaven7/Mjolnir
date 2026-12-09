@@ -22,7 +22,7 @@ assert spec and spec.loader
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
-NONCE = bytes(range(32))
+TS = "2026-12-08T12:00:00Z"
 PCRS = {"0": "1" * 64, "11": "d" * 64}
 
 ARGS = SimpleNamespace(
@@ -36,8 +36,8 @@ ARGS = SimpleNamespace(
 )
 
 BASE = {
-    "nonce": base64.b64encode(NONCE).decode(),
-    "timestamp": "2026-12-08T12:00:00Z",
+    "nonce": base64.b64encode(TS.encode()).decode(),
+    "timestamp": TS,
     "method": "tpm2",
     "usrVerityRootHash": "a" * 64,
     "uki": {"peHashSha256": "b" * 64},
@@ -86,7 +86,7 @@ def main() -> int:
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        blob, _ = attestation(PCRS, NONCE)
+        blob, _ = attestation(PCRS, TS.encode())
         quote = make_quote(directory, "valid", blob)
         full = {**BASE, "quote": quote}
 
@@ -118,9 +118,16 @@ def main() -> int:
 
         if mod.verify(full, pinned_args):
             errors.append("complete report with a pinned AK did not verify")
-        mismatched = {**full, "nonce": base64.b64encode(b"x" * 32).decode()}
-        if not mod.verify(mismatched, pinned_args):
-            errors.append("quote extraData did not bind the report nonce")
+        fresh = "2026-12-08T12:01:00Z"
+        replay = {**full, "timestamp": fresh,
+                  "nonce": base64.b64encode(fresh.encode()).decode()}
+        reasons = mod.verify(replay, pinned_args)
+        if not reasons or "extraData" not in " ".join(reasons):
+            errors.append(f"replayed quote with a fresh timestamp verified: {reasons}")
+        unbound = {**full, "timestamp": fresh}
+        reasons = mod.verify(unbound, pinned_args)
+        if not reasons or "does not bind" not in " ".join(reasons):
+            errors.append(f"fresh timestamp outside the signed extraData verified: {reasons}")
         stale_args = SimpleNamespace(**{**vars(pinned_args),
                                         "now": NOW + timedelta(hours=1)})
         if not mod.verify(full, stale_args):
@@ -138,7 +145,7 @@ def main() -> int:
         # 0xBF, 0xFA). A pinned quote over that full selection must verify.
         full_pcrs = {str(i): f"{i:02x}" * 64
                      for i in (0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15)}
-        full_blob, _ = attestation(full_pcrs, NONCE)
+        full_blob, _ = attestation(full_pcrs, TS.encode())
         full_quote = make_quote(directory, "full", full_blob)
         full_inventory = directory / "full-inventory"
         full_inventory.mkdir()

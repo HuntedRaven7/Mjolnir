@@ -47,6 +47,16 @@ def require(label: str, actual: Any, reasons: list[str]) -> None:
         reasons.append(f"{label}: missing evidence")
 
 
+def decode_nonce(nonce: Any, reasons: list[str]) -> bytes | None:
+    if not isinstance(nonce, str) or not nonce.strip():
+        return None
+    try:
+        return base64.b64decode(nonce, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        reasons.append(f"nonce: invalid base64 ({exc})")
+        return None
+
+
 def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes, bytes]:
     """Read the PCR selection and digest from a marshalled TPMS_ATTEST QUOTE."""
     offset = 0
@@ -103,7 +113,7 @@ def check_ak_inventory(pem: str, args: argparse.Namespace, reasons: list[str]) -
 
 
 def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str],
-                 args: argparse.Namespace) -> None:
+                 args: argparse.Namespace, expected: bytes | None) -> None:
     """A tpm2 verdict needs a signed TPM quote bound to the reported PCRs."""
     quote = report.get("quote")
     if not isinstance(quote, dict):
@@ -117,13 +127,7 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
     if any(not isinstance(value, str) for value in (pem, att_b64, sig_b64)):
         reasons.append("quote: fields must be strings")
         return
-    nonce = report.get("nonce")
-    expected = None
-    if isinstance(nonce, str) and nonce.strip():
-        try:
-            expected = base64.b64decode(nonce, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            reasons.append(f"nonce: invalid base64 ({exc})")
+
     check_ak_inventory(pem, args, reasons)
     if reasons:
         return
@@ -169,6 +173,7 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     timestamp = report.get("timestamp")
     require("nonce", nonce, reasons)
     require("timestamp", timestamp, reasons)
+    expected = decode_nonce(nonce, reasons)
     if isinstance(timestamp, str) and timestamp.strip():
         try:
             issued = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
@@ -182,6 +187,8 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
                 now = getattr(args, "now", None) or datetime.now(timezone.utc)
                 if abs((now - issued).total_seconds()) > max_age:
                     reasons.append(f"timestamp: outside the {max_age}s freshness window")
+                if expected is not None and expected != timestamp.encode("utf-8"):
+                    reasons.append("nonce: does not bind the reported timestamp")
     if method not in METHODS:
         reasons.append(f"method: unknown value {method!r}")
     if args.expect_method != "any" and method != args.expect_method:
@@ -203,7 +210,7 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     require('pcrValues["11"]', pcr11, reasons)
     require("eventLogHashSha256", event_log, reasons)
     if method == "tpm2":
-        verify_quote(report, pcrs, reasons, args)
+        verify_quote(report, pcrs, reasons, args, expected)
 
     if args.expect_composefs:
         compare("usrVerityRootHash", args.expect_composefs, composefs, reasons)

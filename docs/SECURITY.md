@@ -140,24 +140,24 @@ that is deliberately an out-of-band, physically local step.
 `mjolnir-fleet` emits a `TPM2_Quote` from the compiled helper using the tpm2-tss
 libraries already in the image, an attestation key provisioned off-node into a
 TPM persistent handle and its public key from the
-`mjolnir.ak-public.pem` credential (see `docs/PROVISIONING.md`). The quote covers
-the SHA-256 PCR selection reported in `pcrValues` plus a fresh nonce; the helper
-publishes the AK public key as PEM, the marshalled `TPMS_ATTEST` and the raw
-signature as base64. The verifier checks the signature against that AK and
-binds the quote's PCR digest to the reported PCR values. The report also
-carries a base64 `nonce` and an ISO 8601 UTC `timestamp`. The helper binds the
-nonce into the signed quote's `extraData`. The verifier rejects a quote whose
-`extraData` differs from the report nonce or whose timestamp is outside
-`--max-age`, five minutes by default. Without the provisioned AK or a working
-TPM, no quote is emitted and the report cannot reach `verified: true`. The
-verifier rejects software reports. No shell or interpreter is used in the image.
+`mjolnir.ak-public.pem` credential (see `PROVISIONING.md`). The quote covers
+the SHA-256 PCR selection reported in `pcrValues` plus the ISO 8601 UTC
+`timestamp` as its `extraData`. The exported `nonce` is the base64 form of
+that timestamp. The helper publishes the AK public key as PEM, the marshalled
+`TPMS_ATTEST` and the raw signature as base64. The verifier checks the
+signature against that AK, binds the quote's PCR digest to the reported PCR
+values, and requires `extraData` to equal both the decoded `nonce` and the
+reported `timestamp`. A captured quote cannot be replayed with a fresh
+timestamp. Without the provisioned AK or a working TPM, no quote is emitted
+and the report cannot reach `verified: true`. The verifier rejects software
+reports. No shell or interpreter is used in the image.
 
 ### Verifying a report
 
 `scripts/verify-attestation.py` runs on the verifier host, never on the node.
 It compares a report with pinned release values: composefs digest, UKI PE hash,
 image digest and PCR 11. It accepts only `tpm2` reports with a signed quote
-and a fresh nonce.
+whose nonce binds the reported timestamp into that quote.
 The quote's AK must be pinned in the directory passed to `--ak-inventory`.
 The script prints a JSON verdict. `--patch-node` writes that verdict to
 `status.attestation.verified` with `kubectl`:
