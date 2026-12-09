@@ -1,6 +1,8 @@
 enable containerd.service
 enable kubelet.service
 enable mjolnir-wifi.service
+enable mjolnir-journal-forward.service
+enable mjolnir-auto-upgrade.service
 enable mjolnir-init.service
 enable mjolnir-join.service
 enable mjolnir-apply.service

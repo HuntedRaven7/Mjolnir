@@ -2,7 +2,8 @@
 // Mjolnir host helper. Compiled C: there is no shell or interpreter in the
 // image, so all orchestration that would normally be a script lives here.
 //
-// Usage: mjolnir-helper <init|join|wifi|apply|wait-api|reboot|snapshot-etcd>
+// Usage: mjolnir-helper <init|join|wifi|network-config|journal-forward|
+//                       auto-upgrade|apply|wait-api|reboot|snapshot-etcd>
 //        mjolnir-helper <reset|reset-preflight> <node-identity|etcd-data|full>
 
 #define _GNU_SOURCE
@@ -19,6 +20,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 
 #include "member-id.h"
 
@@ -225,6 +228,199 @@ static int cmd_wifi(void) {
 
     const char *argv[] = { "/usr/bin/nmcli", "connection", "reload", NULL };
     run(argv);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// wired networking from a systemd credential
+// ---------------------------------------------------------------------------
+struct network_config {
+    int dhcp;
+    char address[64];
+    char gateway[64];
+    char dns[64];
+};
+
+static int valid_ip(const char *value) {
+    struct in_addr v4;
+    struct in6_addr v6;
+    return inet_pton(AF_INET, value, &v4) == 1 ||
+           inet_pton(AF_INET6, value, &v6) == 1;
+}
+
+static int valid_address(const char *value) {
+    char ip[64];
+    const char *slash = strchr(value, '/');
+    if (!slash || slash == value)
+        return 0;
+    size_t n = (size_t)(slash - value);
+    if (!n || n >= sizeof(ip))
+        return 0;
+    memcpy(ip, value, n);
+    ip[n] = '\0';
+    if (!valid_ip(ip))
+        return 0;
+    int max = strchr(ip, ':') ? 128 : 32;
+    int prefix = 0;
+    for (const char *p = slash + 1; *p; p++) {
+        if (!isdigit((unsigned char)*p))
+            return 0;
+        prefix = prefix * 10 + (*p - '0');
+        if (prefix > max)
+            return 0;
+    }
+    return 1;
+}
+
+// Duplicate or unknown keys are rejected: a typo must not leave the node
+// without an address.
+static int parse_network_config(const char *text, struct network_config *out) {
+    memset(out, 0, sizeof(*out));
+    const char *line = text;
+    while (*line) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        char buf[256];
+        if (!len || len >= sizeof(buf))
+            return 0;
+        memcpy(buf, line, len);
+        buf[len] = '\0';
+        size_t raw = len;
+        while (raw && (buf[raw - 1] == '\r' || buf[raw - 1] == ' ' ||
+                       buf[raw - 1] == '\t'))
+            buf[--raw] = '\0';
+        line = end ? end + 1 : line + len;
+        if (!raw || buf[0] == '#')
+            continue;
+        char *eq = strchr(buf, '=');
+        if (!eq)
+            return 0;
+        *eq = '\0';
+        const char *value = eq + 1;
+        if (!strcmp(buf, "DHCP")) {
+            if (out->dhcp || strcmp(value, "yes"))
+                return 0;
+            out->dhcp = 1;
+        } else if (!strcmp(buf, "ADDRESS")) {
+            if (*out->address || strlen(value) >= sizeof(out->address) ||
+                !valid_address(value))
+                return 0;
+            strcpy(out->address, value);
+        } else if (!strcmp(buf, "GATEWAY")) {
+            if (*out->gateway || strlen(value) >= sizeof(out->gateway) ||
+                !valid_ip(value))
+                return 0;
+            strcpy(out->gateway, value);
+        } else if (!strcmp(buf, "DNS")) {
+            if (*out->dns || strlen(value) >= sizeof(out->dns) ||
+                !valid_ip(value))
+                return 0;
+            strcpy(out->dns, value);
+        } else {
+            return 0;
+        }
+    }
+    if (out->dhcp)
+        return !*out->address && !*out->gateway;
+    return *out->address && *out->dns;
+}
+
+static void render_network_config(const struct network_config *c, char *out,
+                                  size_t size) {
+    if (c->dhcp) {
+        snprintf(out, size, "[Match]\nName=*\n\n[Network]\nDHCP=yes\n");
+        return;
+    }
+    if (*c->gateway)
+        snprintf(out, size,
+                 "[Match]\nName=*\n\n[Network]\nDNS=%s\nGateway=%s\n\n"
+                 "[Address]\nAddress=%s\n",
+                 c->dns, c->gateway, c->address);
+    else
+        snprintf(out, size,
+                 "[Match]\nName=*\n\n[Network]\nDNS=%s\n\n"
+                 "[Address]\nAddress=%s\n",
+                 c->dns, c->address);
+}
+
+static int cmd_network_config(void) {
+    char text[4096] = {0};
+    if (read_credential("mjolnir.network-config", text, sizeof(text)) < 0) {
+        fprintf(stderr, "mjolnir-helper: no network-config credential; skipping\n");
+        return 0;
+    }
+    struct network_config config;
+    if (!parse_network_config(text, &config))
+        die("invalid mjolnir.network-config credential");
+    char content[1024];
+    render_network_config(&config, content, sizeof(content));
+    if (mkdir("/run/systemd/network", 0755) < 0 && errno != EEXIST)
+        die("mkdir /run/systemd/network");
+    write_file("/run/systemd/network/10-mjolnir.network", content, 0644);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// off-node journal export from a systemd credential
+// ---------------------------------------------------------------------------
+static int cmd_journal_forward(void) {
+    char socket[256] = {0};
+    if (read_credential("journal.forward_to_socket", socket, sizeof(socket)) < 0)
+        return 0;
+    for (const char *p = socket; *p; p++)
+        if (!isgraph((unsigned char)*p))
+            die("invalid journal.forward_to_socket credential");
+    if (mkdir("/run/systemd/journald.conf.d", 0755) < 0 && errno != EEXIST)
+        die("mkdir /run/systemd/journald.conf.d");
+    char content[512];
+    snprintf(content, sizeof(content), "[Journal]\nForwardToSocket=%s\n", socket);
+    write_file("/run/systemd/journald.conf.d/20-mjolnir-forward.conf", content,
+               0644);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// opt-in weekly upgrade timer
+// ---------------------------------------------------------------------------
+#define UPGRADE_WANTS "/etc/systemd/system/timers.target.wants"
+#define UPGRADE_LINK UPGRADE_WANTS "/mjolnir-upgrade.timer"
+#define UPGRADE_TARGET "/usr/lib/systemd/system/mjolnir-upgrade.timer"
+
+// The wants link lives in volatile /etc. Recreate it from the credential on
+// every boot so one provisioning decision survives reboots and kured reboots.
+static void ensure_timer_link(const char *dir, const char *link,
+                              const char *target, int enabled) {
+    if (mkdir(dir, 0755) < 0 && errno != EEXIST)
+        die("mkdir timers.target.wants");
+    if (!enabled) {
+        if (unlink(link) < 0 && errno != ENOENT)
+            die("unlink mjolnir-upgrade.timer wants");
+        return;
+    }
+    char current[512];
+    ssize_t n = readlink(link, current, sizeof(current) - 1);
+    if (n >= 0) {
+        current[n] = '\0';
+        if (!strcmp(current, target))
+            return;
+        if (unlink(link) < 0)
+            die("replace upgrade timer wants");
+    } else if (errno != ENOENT && errno != EINVAL) {
+        die("readlink upgrade timer wants");
+    }
+    if (symlink(target, link) < 0)
+        die("symlink mjolnir-upgrade.timer");
+}
+
+static int cmd_auto_upgrade(void) {
+    char value[32] = {0};
+    int enabled = 0;
+    if (read_credential("mjolnir.auto-upgrade", value, sizeof(value)) == 0) {
+        if (strcmp(value, "true") && strcmp(value, "false"))
+            die("invalid mjolnir.auto-upgrade credential");
+        enabled = !strcmp(value, "true");
+    }
+    ensure_timer_link(UPGRADE_WANTS, UPGRADE_LINK, UPGRADE_TARGET, enabled);
     return 0;
 }
 
@@ -649,13 +845,16 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "snapshot-etcd"))
         return cmd_snapshot();
     if (argc != 2) {
-        fprintf(stderr, "usage: mjolnir-helper <init|join|wifi|apply|wait-api|reboot|snapshot-etcd>\n");
+        fprintf(stderr, "usage: mjolnir-helper <init|join|wifi|network-config|journal-forward|auto-upgrade|apply|wait-api|reboot|snapshot-etcd>\n");
         fprintf(stderr, "       mjolnir-helper <reset|reset-preflight> <node-identity|etcd-data|full>\n");
         return 2;
     }
     if (!strcmp(argv[1], "init"))       return cmd_init();
     if (!strcmp(argv[1], "join"))       return cmd_join();
     if (!strcmp(argv[1], "wifi"))       return cmd_wifi();
+    if (!strcmp(argv[1], "network-config")) return cmd_network_config();
+    if (!strcmp(argv[1], "journal-forward")) return cmd_journal_forward();
+    if (!strcmp(argv[1], "auto-upgrade")) return cmd_auto_upgrade();
     if (!strcmp(argv[1], "apply"))      return cmd_apply();
     if (!strcmp(argv[1], "wait-api"))   return cmd_wait_api();
     if (!strcmp(argv[1], "reboot"))     return cmd_reboot();

@@ -62,17 +62,26 @@ def main() -> int:
         errors.append("UKI does not assert the signed console karg")
 
     provisioning = (ROOT / "docs/PROVISIONING.md").read_text()
-    for phrase in ("no journald drop-in sets `ForwardToSocket=`",
-                   "Journald forwarding is not enabled"):
+    for phrase in ("journal.forward_to_socket", "ForwardToSocket=",
+                   "mjolnir-helper", "20-mjolnir-forward.conf"):
         if phrase not in provisioning:
-            errors.append(f"PROVISIONING.md no longer states: {phrase}")
-    if "sets journald's `ForwardToSocket=`" in provisioning:
-        errors.append("PROVISIONING.md again claims journald consumes the credential")
-    for unit_dir in (ROOT / "files/config/systemd", ROOT / "files/varlink/units",
-                     ROOT / "plugins/console/files/systemd"):
-        for unit in unit_dir.glob("*"):
-            if unit.is_file() and "journal.forward_to_socket" in unit.read_text():
-                errors.append(f"{unit.name} imports the unused journal credential")
+            errors.append(f"PROVISIONING.md no longer describes: {phrase}")
+    if "Journald forwarding is not enabled" in provisioning:
+        errors.append("PROVISIONING.md still claims journald forwarding is disabled")
+    forward = ROOT / "files/config/systemd/mjolnir-journal-forward.service"
+    text = forward.read_text() if forward.is_file() else ""
+    for needle in (
+        "LoadCredential=journal.forward_to_socket:/run/credentials/@system/journal.forward_to_socket",
+        "ExecStart=/usr/bin/mjolnir-helper journal-forward",
+        "Before=systemd-journald.service",
+    ):
+        if needle not in text:
+            errors.append(f"mjolnir-journal-forward.service: missing {needle}")
+    helper = (ROOT / "src/mjolnir.c").read_text()
+    for needle in ('read_credential("journal.forward_to_socket"',
+                   "[Journal]\\nForwardToSocket=%s\\n"):
+        if needle not in helper:
+            errors.append(f"mjolnir.c: no longer consumes the journal credential: {needle}")
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "cred"

@@ -8,6 +8,7 @@ credential value is ever written to stdout or to the repository.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 import re
 import stat
@@ -29,6 +30,33 @@ def write_secret(directory: Path, name: str, value: str) -> None:
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
 
+def valid_network_config(text: str) -> bool:
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        if "=" not in entry:
+            return False
+        key, value = (part.strip() for part in entry.split("=", 1))
+        if key in fields or key not in ("DHCP", "ADDRESS", "GATEWAY", "DNS"):
+            return False
+        fields[key] = value
+    if fields.get("DHCP") == "yes":
+        return set(fields) == {"DHCP"}
+    if "DHCP" in fields or "ADDRESS" not in fields or "DNS" not in fields:
+        return False
+    try:
+        address = ipaddress.ip_interface(fields["ADDRESS"])
+        ipaddress.ip_address(fields["DNS"])
+        if ("GATEWAY" in fields and
+                ipaddress.ip_address(fields["GATEWAY"]).version != address.version):
+            return False
+    except ValueError:
+        return False
+    return set(fields) <= {"ADDRESS", "GATEWAY", "DNS"}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", required=True, type=Path, help="credential directory to create")
@@ -40,13 +68,17 @@ def main() -> int:
     ap.add_argument("--wifi-psk")
     ap.add_argument("--tls-ca", type=Path, help="PEM CA for varlink mTLS client verification")
     ap.add_argument("--journal-forward-socket",
-                    help="unused journald socket value (written for provisioning tooling only)")
+                    help="journald socket address for off-node export")
     ap.add_argument("--registry-user")
     ap.add_argument("--registry-token")
     ap.add_argument("--snapshot-url", help="https destination for etcd snapshots")
     ap.add_argument("--snapshot-token", help="bearer token for the snapshot destination")
     ap.add_argument("--image-digest",
                     help="attested image digest (sha256:<64 hex>) from the signed release manifest")
+    ap.add_argument("--network-config", type=Path,
+                    help="file with DHCP=yes or ADDRESS/GATEWAY/DNS lines")
+    ap.add_argument("--auto-upgrade", choices=("true", "false"),
+                    help="opt in to the weekly staged update timer")
     args = ap.parse_args()
 
     errors: list[str] = []
@@ -68,6 +100,14 @@ def main() -> int:
         errors.append(f"--tls-ca file not found: {args.tls_ca}")
     if args.journal_forward_socket and not JOURNAL_SOCKET.fullmatch(args.journal_forward_socket):
         errors.append("--journal-forward-socket must be one address with no whitespace")
+    network_config = ""
+    if args.network_config:
+        if not args.network_config.is_file():
+            errors.append(f"--network-config file not found: {args.network_config}")
+        else:
+            network_config = args.network_config.read_text(encoding="utf-8")
+            if not valid_network_config(network_config):
+                errors.append("--network-config must be DHCP=yes or ADDRESS/GATEWAY/DNS with valid addresses")
     if args.registry_user and not args.registry_token:
         errors.append("--registry-token is required with --registry-user")
     if args.registry_token and not args.registry_user:
@@ -96,6 +136,8 @@ def main() -> int:
     write_secret(args.out, "wifi-ssid", args.wifi_ssid)
     write_secret(args.out, "wifi-psk", args.wifi_psk)
     write_secret(args.out, "journal.forward_to_socket", args.journal_forward_socket)
+    write_secret(args.out, "mjolnir.network-config", network_config)
+    write_secret(args.out, "mjolnir.auto-upgrade", args.auto_upgrade)
     write_secret(args.out, "registry-user", args.registry_user)
     write_secret(args.out, "registry-token", args.registry_token)
     write_secret(args.out, "etcd-snapshot-url", args.snapshot_url)

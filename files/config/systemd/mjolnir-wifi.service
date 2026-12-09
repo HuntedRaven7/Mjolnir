@@ -1,11 +1,13 @@
 [Unit]
-Description=Provision NetworkManager WiFi client credentials
-Before=NetworkManager.service
+Description=Provision networkd and NetworkManager credentials
+Before=systemd-networkd.service NetworkManager.service
+After=systemd-tmpfiles-setup.service
 ConditionPathExists=/usr/bin/nmcli
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStart=/usr/bin/mjolnir-helper network-config
 ExecStart=/usr/bin/mjolnir-helper wifi
 
 [Install]
