@@ -10,14 +10,14 @@ variables:
   # -------------------------------------------------------------------------
   # Kubernetes (upstream kubeadm; no k0s)
   # -------------------------------------------------------------------------
-  kubernetes-version: "1.37.3"
+  kubernetes-version: "1.37.4"
 
-  kubelet-amd64-sha256: "2e70bce3577027e4c841a960cf357f6225995deb7e00a3b1a411723a820f36ae"
-  kubelet-arm64-sha256: "6cee0b602c761034f9327b448bef5ce9e1312d3960b8c9c95bf049d58a14f016"
-  kubeadm-amd64-sha256: "7c3088f320de24b5bbf14998b2e4c6f04bf723e6346d923c843a671c3eae8e44"
-  kubeadm-arm64-sha256: "84c049c6cdb31ad66b4cecd4fbbd3a1ec188b866150341b6ad18da563b1db6da"
-  kubectl-amd64-sha256: "9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"
-  kubectl-arm64-sha256: "da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"
+  kubelet-amd64-sha256: "a5ff029af81e589483737d40bf1e1a755bdee0cc84eebddcb270999cfbe209cf"
+  kubelet-arm64-sha256: "de1384450c1fb83199883eedfbd747d7722c88d3ba6ea78251cdb606bc1b4fbc"
+  kubeadm-amd64-sha256: "f1f1220ac7efed54cae24a273207986317677c086f45c0ef95e4359b20bd7acd"
+  kubeadm-arm64-sha256: "ca49dc50d601a6bce96417140d8fdd48d6bdadaf8a685c714bd2d8e0221fcc32"
+  kubectl-amd64-sha256: "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8"
+  kubectl-arm64-sha256: "266da77a984d697e61062c7e37ddfee81b95804913ea7e564a9188a04784d871"
 
   crictl-version: "1.37.0"
   crictl-amd64-sha256: "67c983ee8a6bbce73d39a186e633c5fe4f8a70e62171ac3bd92a9c1b2c601670"
