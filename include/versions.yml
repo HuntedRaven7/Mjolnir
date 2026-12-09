@@ -10,7 +10,7 @@ variables:
   # -------------------------------------------------------------------------
   # Kubernetes (upstream kubeadm; no k0s)
   # -------------------------------------------------------------------------
-  kubernetes-version: "1.37.3"
+  kubernetes-version: "1.37.4"
 
   kubelet-amd64-sha256: "2e70bce3577027e4c841a960cf357f6225995deb7e00a3b1a411723a820f36ae"
   kubelet-arm64-sha256: "6cee0b602c761034f9327b448bef5ce9e1312d3960b8c9c95bf049d58a14f016"
