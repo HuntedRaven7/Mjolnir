@@ -328,7 +328,14 @@ static int parse_network_config(const char *text, struct network_config *out) {
     }
     if (out->dhcp)
         return !*out->address && !*out->gateway;
-    return *out->address && *out->dns;
+    if (!*out->address || !*out->dns)
+        return 0;
+    int v6 = strchr(out->address, ':') != NULL;
+    if ((strchr(out->dns, ':') != NULL) != v6)
+        return 0;
+    if (*out->gateway && (strchr(out->gateway, ':') != NULL) != v6)
+        return 0;
+    return 1;
 }
 
 static void render_network_config(const struct network_config *c, char *out,

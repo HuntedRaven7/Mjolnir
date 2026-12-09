@@ -240,6 +240,9 @@ def check_network() -> list[str]:
              "[Match]\nName=*\n\n[Network]\nDNS=192.0.2.1\n\n"
              "[Address]\nAddress=192.0.2.10/24\n"),
             ("DHCP= yes\n", 0, dhcp),
+            ("ADDRESS=192.0.2.10/24\nDNS=2001:db8::53\n", 2, None),
+            ("ADDRESS=2001:db8::10/64\nGATEWAY=192.0.2.1\nDNS=2001:db8::53\n", 2, None),
+            ("ADDRESS=fe80::1%eth0/64\nDNS=2001:db8::53\n", 2, None),
             ("DHCP=no\n", 2, None),
             ("ADDRESS=192.0.2.10\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.999/24\nDNS=192.0.2.1\n", 2, None),
@@ -324,6 +327,32 @@ def check_network_canonical() -> list[str]:
                 errors.append(f"helper rejected canonical credential {credential!r}")
             elif rendered not in parsed.stdout:
                 errors.append(f"helper rendered {parsed.stdout!r} without {rendered!r}")
+        rejected = (
+            ("ADDRESS=fe80::1%eth0/64\nDNS=2001:db8::53\n", "zone id in ADDRESS"),
+            ("ADDRESS=192.0.2.10/24\nGATEWAY=fe80::1%eth0\nDNS=192.0.2.1\n",
+             "zone id in GATEWAY"),
+            ("ADDRESS=192.0.2.10/24\nDNS=fe80::1%eth0\n", "zone id in DNS"),
+        )
+        for index, (raw, label) in enumerate(rejected, start=len(cases)):
+            config = Path(tmp) / f"rejected-{index}.conf"
+            config.write_text(raw, encoding="utf-8")
+            out = Path(tmp) / f"rejected-cred-{index}"
+            generated = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/make-credentials.py"),
+                 "--out", str(out), "--role", "control-plane",
+                 "--network-config", str(config)],
+                capture_output=True, text=True,
+            )
+            if generated.returncode == 0 or (out / "mjolnir.network-config").exists():
+                errors.append(f"generator accepted {label}")
+        direct_bad = (
+            "ADDRESS=192.0.2.10/24\nDNS=2001:db8::53\n",
+            "ADDRESS=2001:db8::10/64\nGATEWAY=192.0.2.1\nDNS=2001:db8::53\n",
+        )
+        for credential in direct_bad:
+            parsed = subprocess.run([str(binary), credential], capture_output=True, text=True)
+            if parsed.returncode != 2:
+                errors.append(f"helper accepted cross-family credential {credential!r}")
     return errors
 
 

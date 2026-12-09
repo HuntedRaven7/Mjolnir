@@ -46,6 +46,9 @@ def canonical_network_config(text: str) -> str | None:
         return "DHCP=yes\n" if set(fields) == {"DHCP"} else None
     if "DHCP" in fields or "ADDRESS" not in fields or "DNS" not in fields:
         return None
+    for name in ("ADDRESS", "GATEWAY", "DNS"):
+        if "%" in fields.get(name, ""):
+            return None
     if "/" not in fields["ADDRESS"]:
         return None
     try:
