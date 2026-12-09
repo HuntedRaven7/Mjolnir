@@ -30,33 +30,40 @@ def write_secret(directory: Path, name: str, value: str) -> None:
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
 
-def valid_network_config(text: str) -> bool:
+def canonical_network_config(text: str) -> str | None:
     fields: dict[str, str] = {}
     for line in text.splitlines():
         entry = line.strip()
         if not entry or entry.startswith("#"):
             continue
         if "=" not in entry:
-            return False
+            return None
         key, value = (part.strip() for part in entry.split("=", 1))
         if key in fields or key not in ("DHCP", "ADDRESS", "GATEWAY", "DNS"):
-            return False
+            return None
         fields[key] = value
     if fields.get("DHCP") == "yes":
-        return set(fields) == {"DHCP"}
+        return "DHCP=yes\n" if set(fields) == {"DHCP"} else None
     if "DHCP" in fields or "ADDRESS" not in fields or "DNS" not in fields:
-        return False
+        return None
     if "/" not in fields["ADDRESS"]:
-        return False
+        return None
     try:
         address = ipaddress.ip_interface(fields["ADDRESS"])
-        ipaddress.ip_address(fields["DNS"])
-        if ("GATEWAY" in fields and
-                ipaddress.ip_address(fields["GATEWAY"]).version != address.version):
-            return False
+        dns = ipaddress.ip_address(fields["DNS"])
+        gateway = (ipaddress.ip_address(fields["GATEWAY"])
+                   if "GATEWAY" in fields else None)
     except ValueError:
-        return False
-    return set(fields) <= {"ADDRESS", "GATEWAY", "DNS"}
+        return None
+    if dns.version != address.version:
+        return None
+    if gateway is not None and gateway.version != address.version:
+        return None
+    lines = [f"ADDRESS={address.with_prefixlen}"]
+    if gateway is not None:
+        lines.append(f"GATEWAY={gateway}")
+    lines.append(f"DNS={dns}")
+    return "\n".join(lines) + "\n"
 
 
 def main() -> int:
@@ -108,8 +115,11 @@ def main() -> int:
             errors.append(f"--network-config file not found: {args.network_config}")
         else:
             network_config = args.network_config.read_text(encoding="utf-8")
-            if not valid_network_config(network_config):
+            canonical = canonical_network_config(network_config)
+            if canonical is None:
                 errors.append("--network-config must be DHCP=yes or ADDRESS/GATEWAY/DNS with valid addresses")
+            else:
+                network_config = canonical
     if args.registry_user and not args.registry_token:
         errors.append("--registry-token is required with --registry-user")
     if args.registry_token and not args.registry_user:

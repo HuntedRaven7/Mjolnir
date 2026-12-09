@@ -251,7 +251,7 @@ static int valid_ip(const char *value) {
 static int valid_address(const char *value) {
     char ip[64];
     const char *slash = strchr(value, '/');
-    if (!slash || slash == value)
+    if (!slash || slash == value || !slash[1])
         return 0;
     size_t n = (size_t)(slash - value);
     if (!n || n >= sizeof(ip))

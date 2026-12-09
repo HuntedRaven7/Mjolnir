@@ -40,11 +40,12 @@ def check_credentials() -> list[str]:
     errors: list[str] = []
     psk = "ab" * 32
     digest = "sha256:" + "cd" * 32
-    network = "  ADDRESS= 192.0.2.10/24\n\tDNS=\t192.0.2.1\n"
+    network_input = "  ADDRESS= 192.0.2.10/24\n\tDNS=\t192.0.2.1\n"
+    network = "ADDRESS=192.0.2.10/24\nDNS=192.0.2.1\n"
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "cred"
         config = Path(tmp) / "network.conf"
-        config.write_text(network, encoding="utf-8")
+        config.write_text(network_input, encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/make-credentials.py"),
              "--out", str(out), "--role", "worker", "--join-token", "token",
@@ -104,6 +105,17 @@ def check_credentials() -> list[str]:
         )
         if bare.returncode == 0 or (bare_rejected / "mjolnir.network-config").exists():
             errors.append("make-credentials.py accepted an address without a CIDR prefix")
+        family_config = Path(tmp) / "family-network.conf"
+        family_config.write_text("ADDRESS=192.0.2.10/24\nDNS=2001:db8::53\n", encoding="utf-8")
+        family_rejected = Path(tmp) / "family-cred"
+        family = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/make-credentials.py"),
+             "--out", str(family_rejected), "--role", "control-plane",
+             "--network-config", str(family_config)],
+            capture_output=True, text=True,
+        )
+        if family.returncode == 0 or (family_rejected / "mjolnir.network-config").exists():
+            errors.append("make-credentials.py accepted a DNS address from another family")
 
     helper = (ROOT / "src/mjolnir.c").read_text()
     for name in UNPREFIXED:
@@ -232,6 +244,7 @@ def check_network() -> list[str]:
             ("ADDRESS=192.0.2.10\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.999/24\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.10/33\nDNS=192.0.2.1\n", 2, None),
+            ("ADDRESS=192.0.2.10/\nDNS=192.0.2.1\n", 2, None),
             ("ADDRESS=192.0.2.10/24\n", 2, None),
             ("DHCP=yes\nADDRESS=192.0.2.10/24\nDNS=192.0.2.1\n", 2, None),
             ("UNKNOWN=yes\n", 2, None),
@@ -244,6 +257,73 @@ def check_network() -> list[str]:
                               f"expected {expected_code}")
             elif expected_text and expected_text not in result.stdout:
                 errors.append(f"network config {value!r}: rendered {result.stdout!r}")
+    return errors
+
+
+def check_network_canonical() -> list[str]:
+    errors: list[str] = []
+    cc = shutil.which("cc")
+    if not cc:
+        return ["cc is unavailable; cannot verify canonical network credentials"]
+    source = ROOT / "src/mjolnir.c"
+    with tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "network-render.c"
+        harness.write_text(
+            f'#define main mjolnir_unused_main\n#include "{source}"\n#undef main\n'
+            "int main(int argc, char **argv) {\n"
+            "    struct network_config c;\n"
+            "    (void)argc;\n"
+            "    if (!parse_network_config(argv[1], &c)) return 2;\n"
+            "    char out[1024];\n"
+            "    render_network_config(&c, out, sizeof(out));\n"
+            "    fputs(out, stdout);\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        binary = Path(tmp) / "network-render"
+        compiled = subprocess.run(
+            [cc, "-std=c11", "-I", str(ROOT / "src"), str(harness), "-o", str(binary)],
+            capture_output=True, text=True,
+        )
+        if compiled.returncode:
+            errors.append("network render harness did not compile: "
+                          + compiled.stderr.strip()[:400])
+            return errors
+        cases = (
+            (" DHCP = yes \n", "DHCP=yes\n", "[Network]\nDHCP=yes\n"),
+            ("  ADDRESS= 192.0.2.10/24\n\tDNS=\t192.0.2.1\n",
+             "ADDRESS=192.0.2.10/24\nDNS=192.0.2.1\n",
+             "DNS=192.0.2.1\n\n[Address]\nAddress=192.0.2.10/24\n"),
+            ("GATEWAY=10.0.0.1\nADDRESS=10.0.0.5/8\nDNS=1.1.1.1\n",
+             "ADDRESS=10.0.0.5/8\nGATEWAY=10.0.0.1\nDNS=1.1.1.1\n",
+             "Gateway=10.0.0.1\n\n[Address]\nAddress=10.0.0.5/8\n"),
+            ("ADDRESS=2001:0db8::10/64\nDNS=2001:0db8::53\n",
+             "ADDRESS=2001:db8::10/64\nDNS=2001:db8::53\n",
+             "DNS=2001:db8::53\n\n[Address]\nAddress=2001:db8::10/64\n"),
+        )
+        for index, (raw, canonical, rendered) in enumerate(cases):
+            config = Path(tmp) / f"input-{index}.conf"
+            config.write_text(raw, encoding="utf-8")
+            out = Path(tmp) / f"cred-{index}"
+            generated = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/make-credentials.py"),
+                 "--out", str(out), "--role", "control-plane",
+                 "--network-config", str(config)],
+                capture_output=True, text=True,
+            )
+            if generated.returncode:
+                errors.append(f"generator rejected accepted form {raw!r}: "
+                              + generated.stderr.strip())
+                continue
+            credential = (out / "mjolnir.network-config").read_text()
+            if credential != canonical:
+                errors.append(f"generator wrote {credential!r}, expected {canonical!r}")
+                continue
+            parsed = subprocess.run([str(binary), credential], capture_output=True, text=True)
+            if parsed.returncode:
+                errors.append(f"helper rejected canonical credential {credential!r}")
+            elif rendered not in parsed.stdout:
+                errors.append(f"helper rendered {parsed.stdout!r} without {rendered!r}")
     return errors
 
 
@@ -386,7 +466,7 @@ def check_manifests() -> list[str]:
 def main() -> int:
     errors: list[str] = []
     for check in (check_credentials, check_kubelet, check_wifi, check_network,
-                  check_auto_upgrade, check_manifests):
+                  check_network_canonical, check_auto_upgrade, check_manifests):
         errors.extend(check())
     errors.extend(test_pins.check_kured_pins(versions_text()))
     if errors:
