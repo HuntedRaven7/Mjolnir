@@ -18,9 +18,9 @@ the promoted commit.
 
 ## Cutting a stable release
 
-Stable is cut **on demand**, never on a schedule. The scheduled workflow run
-only rehearses preflight. Both manual modes are dry-run by default; promotion
-requires an explicit `--apply`.
+Stable is promoted **on demand by a maintainer**, not on a schedule. The
+scheduled workflow only rehearses preflight and never promotes. Both manual
+modes are dry-run by default; promotion requires an explicit `--apply`.
 
 ```sh
 just release                       # preflight: resolve + verify candidate, compare to :stable
