@@ -18,8 +18,9 @@ the promoted commit.
 
 ## Cutting a stable release
 
-Stable is cut **on demand**, never on a schedule. Both modes are dry-run by
-default; promotion requires an explicit `--apply`.
+Stable is cut **on demand**, never on a schedule. The scheduled workflow run
+only rehearses preflight. Both manual modes are dry-run by default; promotion
+requires an explicit `--apply`.
 
 ```sh
 just release                       # preflight: resolve + verify candidate, compare to :stable
@@ -49,6 +50,16 @@ What `--apply` additionally does:
 
 If `:stable` already equals the candidate digest, promotion is a successful
 no-op. A missing or unsigned candidate fails the release.
+
+## Weekly rehearsal
+
+`execute-release.yml` runs a read-only preflight every Monday at 06:47 UTC.
+It resolves the latest successful `testing` build, verifies its signature and
+SPDX attestation, and compares its digest with `:stable`. The run fails when
+any verification step fails. It never promotes a digest, moves the `stable`
+branch, or creates a Release. Those steps require a manual dispatch with
+`dry_run=false`. The rehearsal uses `github.token` for read-only API and
+registry lookups.
 
 ## Recovery
 

@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check binary pins
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/update_pins.py --binary-only --check
       - uses: taiki-e/install-action@v2
         with:
           tool: just
@@ -258,6 +261,22 @@ jobs:
 
       - name: Upload image diff
         if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mjolnir-image-diff
+          path: image-diff.md
+          retention-days: 90
+
+      # A PR build stays local. Compare it with the published :testing image
+      # without logging in; the diff script never writes to the registry.
+      - name: Image diff (pull request)
+        if: github.event_name == 'pull_request'
+        run: |
+          just image-diff "ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir:testing" \
+            "localhost/mjolnir:latest" "image-diff.md"
+
+      - name: Upload image diff (pull request)
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mjolnir-image-diff

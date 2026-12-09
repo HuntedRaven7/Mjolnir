@@ -1,11 +1,14 @@
 name: execute-release
 
-# Dakota-style stable promotion. No schedule: a maintainer decides when a
-# tested :testing image is ready. Dry-run by default; --apply (via `just
-# release --apply`) is required to mutate :stable. Promotion is by digest:
-# the exact signed image built from a testing commit is re-tagged, never
-# rebuilt. See docs/RELEASING.md.
+# Dakota-style stable promotion. A maintainer decides when a tested :testing
+# image is ready. Promotion needs workflow_dispatch with dry_run=false; the
+# weekly schedule only rehearses verification and cannot mutate :stable.
+# Promotion is by digest: the exact signed image built from a testing commit is
+# re-tagged, never rebuilt. See docs/RELEASING.md.
 on:
+  schedule:
+    # Weekly read-only rehearsal of the release preflight.
+    - cron: "47 6 * * 1"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -126,12 +129,14 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/compare-stable-digest.sh "${IMAGE}" "${DIGEST}" "${GITHUB_OUTPUT}"
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            echo "::notice::Scheduled rehearsal complete; no promotion performed."
+          elif [ "${{ inputs.dry_run }}" = "true" ]; then
             echo "DRY RUN: verification complete; no promotion performed."
           fi
 
       - name: Promote digest to :stable
-        if: inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
           GH_TOKEN: ${{ github.token }}
@@ -144,7 +149,7 @@ jobs:
           echo "Promoted ${IMAGE}@${DIGEST} -> :stable"
 
       - name: Move stable branch
-        if: inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.candidate.outputs.sha }}
@@ -152,7 +157,7 @@ jobs:
           git push --force origin "${SHA}:refs/heads/stable"
 
       - name: Create GitHub Release
-        if: inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false && steps.compare.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.digest.outputs.digest }}
