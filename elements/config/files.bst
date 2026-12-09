@@ -69,6 +69,10 @@ config:
       "${root}/usr/share/factory/etc/systemd/system/local-fs.target.wants/mjolnir-bind-sources.service"
     install -Dm644 /config/tmpfiles.d/mjolnir-bind-sources.conf \
       "${root}/usr/lib/tmpfiles.d/mjolnir-bind-sources.conf"
+    # Local PV directories must carry the workload UID and GID before kubelet
+    # mounts them. systemd-tmpfiles-setup runs after local-fs.target.
+    install -Dm644 /config/tmpfiles.d/mjolnir-storage.conf \
+      "${root}/usr/lib/tmpfiles.d/mjolnir-storage.conf"
     install -Dm644 /config/containerd-config.toml "${root}/usr/share/mjolnir/containerd/config.toml"
     install -Dm644 /config/crictl.yaml "${root}/etc/crictl.yaml"
     install -Dm644 /config/presets/80-mjolnir.preset \

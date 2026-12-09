@@ -150,7 +150,7 @@ config and the kubeadm `InitConfiguration` live under `files/kubernetes/`.
 
 ### Workload storage
 
-The `mjolnir-local` StorageClass uses `kubernetes.io/no-provisioner` with two static PVs under `/var/lib/mjolnir/kubernetes/`, inside the encrypted `MjolnirState` mount. Kubernetes creates each directory on first use. The Console PVC names `mjolnir-local`. The KubeFlex Postgres claim has no class because StatefulSet `volumeClaimTemplates` are immutable; it binds to a third PV with `storageClassName: ""`. The class is not marked default, so admission does not add a class to the Postgres claim. A `hostPath` volume stays on the node that creates it. Moving a claim to another node needs a data copy.
+The `mjolnir-local` StorageClass uses `kubernetes.io/no-provisioner` with three static PVs under `/var/lib/mjolnir/kubernetes/`, inside the encrypted `MjolnirState` mount. A tmpfiles.d rule creates those directories before kubelet mounts them. Console directories belong to 1001:1001 from the Deployment's `runAsUser` and `runAsGroup`. The Postgres directory belongs to 70:70, the `postgres` user in the pinned Alpine image. The Console PVC names `mjolnir-local`. The KubeFlex Postgres claim has no class because StatefulSet `volumeClaimTemplates` are immutable; it binds to a third PV with `storageClassName: ""`. The class is not marked default, so admission does not add a class to the Postgres claim. A `hostPath` volume stays on the node that creates it. Moving a claim to another node needs a data copy.
 
 ## 7. KubeStellar
 

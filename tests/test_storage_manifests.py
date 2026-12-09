@@ -11,6 +11,11 @@ ROOT = Path(__file__).resolve().parent.parent
 STORAGE = ROOT / "files/manifests/storage"
 KUBESTELLAR = ROOT / "files/manifests/kubestellar"
 CLASS = "mjolnir-local"
+# The pinned Alpine image creates its postgres user with UID and GID 70.
+POSTGRES_UID = "70"
+POSTGRES_GID = "70"
+POSTGRES_DIGEST = "sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609"
+STORAGE_TMPFILES = ROOT / "files/config/tmpfiles.d/mjolnir-storage.conf"
 
 
 def documents(path: Path) -> list[str]:
@@ -48,6 +53,15 @@ def access_modes(doc: str) -> set[str]:
 def gib(text: str | None) -> float | None:
     match = re.search(r"\b(\d+(?:\.\d+)?)\s*Gi\b", text or "")
     return float(match.group(1)) if match else None
+
+
+def console_ids() -> tuple[str, str]:
+    text = "\n".join(documents(KUBESTELLAR / "10-kubestellar-console.yaml"))
+    user = re.search(r"(?m)^\s+runAsUser:\s*(\d+)\s*$", text)
+    group = re.search(r"(?m)^\s+runAsGroup:\s*(\d+)\s*$", text)
+    if not user or not group:
+        return "", ""
+    return user.group(1), group.group(1)
 
 
 def claims() -> list[dict]:
@@ -133,6 +147,33 @@ def main() -> int:
             if re.search(r"(?m)^\s*storageClassName\s*:", block):
                 errors.append(
                     f"{path.relative_to(ROOT)}: StatefulSet template sets storageClassName")
+
+    conf = STORAGE_TMPFILES.read_text() if STORAGE_TMPFILES.is_file() else ""
+    if not conf:
+        errors.append(f"{STORAGE_TMPFILES.relative_to(ROOT)}: missing")
+    rules: dict[str, tuple[str, str, str]] = {}
+    for line in conf.splitlines():
+        rule = re.match(r"^d\s+(\S+)\s+(\d+)\s+(\S+)\s+(\S+)\s+-", line)
+        if rule:
+            rules[rule.group(1)] = (rule.group(2), rule.group(3), rule.group(4))
+    if state_path and state_path + "/kubernetes" not in rules:
+        errors.append("tmpfiles: no rule for the storage parent directory")
+    uid, gid = console_ids()
+    if not uid or not gid:
+        errors.append("Console Deployment: runAsUser or runAsGroup missing")
+    if POSTGRES_DIGEST not in (KUBESTELLAR / "20-postgres.yaml").read_text():
+        errors.append("Postgres image digest changed; recheck the tmpfiles owner")
+    for pv in pvs:
+        expected = (POSTGRES_UID, POSTGRES_GID) if (pv["class"] or "") == "" else (uid, gid)
+        actual = rules.get(pv["path"] or "")
+        if actual is None:
+            errors.append(f"PV {pv['name']}: no tmpfiles rule for {pv['path']}")
+        elif actual != ("0700", expected[0], expected[1]):
+            errors.append(f"PV {pv['name']}: tmpfiles rule {actual} != 0700/{expected[0]}/{expected[1]}")
+    config_bst = (ROOT / "elements/config/files.bst").read_text()
+    if ("/config/tmpfiles.d/mjolnir-storage.conf" not in config_bst
+            or "${root}/usr/lib/tmpfiles.d/mjolnir-storage.conf" not in config_bst):
+        errors.append("elements/config/files.bst: storage tmpfiles config is not installed")
 
     all_manifests = "\n".join(doc for path in sorted(KUBESTELLAR.glob("*.yaml"))
                               for doc in documents(path))
