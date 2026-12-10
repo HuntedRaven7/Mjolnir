@@ -26,12 +26,14 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from datetime import datetime, timezone
 
 # "none" is the verifier's display fallback for a report with no method and a
 # CRD placeholder for an unattested node; it is never emitted by attest.c. A
 # report claiming "none" has no attestation method, so it must never satisfy
 # the verified=true positive-evidence contract.
 METHODS = ("tpm2",)
+MAX_AGE = 300
 
 
 def compare(label: str, expected: str, actual: Any, reasons: list[str]) -> None:
@@ -45,7 +47,17 @@ def require(label: str, actual: Any, reasons: list[str]) -> None:
         reasons.append(f"{label}: missing evidence")
 
 
-def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
+def decode_nonce(nonce: Any, reasons: list[str]) -> bytes | None:
+    if not isinstance(nonce, str) or not nonce.strip():
+        return None
+    try:
+        return base64.b64decode(nonce, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        reasons.append(f"nonce: invalid base64 ({exc})")
+        return None
+
+
+def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes, bytes]:
     """Read the PCR selection and digest from a marshalled TPMS_ATTEST QUOTE."""
     offset = 0
 
@@ -66,7 +78,7 @@ def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
     if tpm2b() != b"\xffTCG" or uint(2) != 0x8018:
         raise ValueError("not a TPM2_SHA256 QUOTE attestation")
     tpm2b()  # qualifiedSigner
-    tpm2b()  # extraData
+    extra = tpm2b()  # extraData
     uint(8)  # clock
     uint(4)  # resetCount
     uint(4)  # restartCount
@@ -79,7 +91,7 @@ def parse_quote_attestation(att: bytes) -> tuple[set[int], bytes]:
     if offset != len(att):
         raise ValueError("trailing attestation data")
     selected = {i for i in range(len(select) * 8) if select[i // 8] & (1 << (i % 8))}
-    return selected, digest
+    return selected, digest, extra
 
 
 def check_ak_inventory(pem: str, args: argparse.Namespace, reasons: list[str]) -> None:
@@ -101,7 +113,7 @@ def check_ak_inventory(pem: str, args: argparse.Namespace, reasons: list[str]) -
 
 
 def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str],
-                 args: argparse.Namespace) -> None:
+                 args: argparse.Namespace, expected: bytes | None) -> None:
     """A tpm2 verdict needs a signed TPM quote bound to the reported PCRs."""
     quote = report.get("quote")
     if not isinstance(quote, dict):
@@ -115,13 +127,14 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
     if any(not isinstance(value, str) for value in (pem, att_b64, sig_b64)):
         reasons.append("quote: fields must be strings")
         return
+
     check_ak_inventory(pem, args, reasons)
     if reasons:
         return
     try:
         att = base64.b64decode(att_b64, validate=True)
         sig = base64.b64decode(sig_b64, validate=True)
-        selected, digest = parse_quote_attestation(att)
+        selected, digest, extra = parse_quote_attestation(att)
         indices = {int(k) for k in pcrs if k.isdigit()}
         values = b"".join(bytes.fromhex(pcrs[str(i)]) for i in sorted(indices))
     except (binascii.Error, TypeError, ValueError) as exc:
@@ -132,6 +145,8 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
         reasons.append("quote: PCR selection does not match the report")
     if hashlib.sha256(values).digest() != digest:
         reasons.append("quote: PCR digest does not match the reported PCR values")
+    if expected is not None and extra != expected:
+        reasons.append("quote.extraData: does not match the report nonce")
 
     openssl = shutil.which("openssl")
     if not openssl:
@@ -154,6 +169,26 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
 def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     reasons: list[str] = []
     method = report.get("method", "")
+    nonce = report.get("nonce")
+    timestamp = report.get("timestamp")
+    require("nonce", nonce, reasons)
+    require("timestamp", timestamp, reasons)
+    expected = decode_nonce(nonce, reasons)
+    if isinstance(timestamp, str) and timestamp.strip():
+        try:
+            issued = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            reasons.append("timestamp: invalid ISO 8601 value")
+        else:
+            if issued.tzinfo is None:
+                reasons.append("timestamp: missing timezone")
+            else:
+                max_age = getattr(args, "max_age", MAX_AGE)
+                now = getattr(args, "now", None) or datetime.now(timezone.utc)
+                if abs((now - issued).total_seconds()) > max_age:
+                    reasons.append(f"timestamp: outside the {max_age}s freshness window")
+                if expected is not None and expected != timestamp.encode("utf-8"):
+                    reasons.append("nonce: does not bind the reported timestamp")
     if method not in METHODS:
         reasons.append(f"method: unknown value {method!r}")
     if args.expect_method != "any" and method != args.expect_method:
@@ -175,7 +210,7 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     require('pcrValues["11"]', pcr11, reasons)
     require("eventLogHashSha256", event_log, reasons)
     if method == "tpm2":
-        verify_quote(report, pcrs, reasons, args)
+        verify_quote(report, pcrs, reasons, args, expected)
 
     if args.expect_composefs:
         compare("usrVerityRootHash", args.expect_composefs, composefs, reasons)
@@ -211,11 +246,16 @@ def main() -> int:
     ap.add_argument("--expect-uki-pe")
     ap.add_argument("--expect-image-digest")
     ap.add_argument("--expect-pcr11")
+    ap.add_argument("--max-age", type=int, default=MAX_AGE,
+                    help="maximum report age in seconds (default: 300)")
     ap.add_argument("--ak-inventory", help="directory of pinned AK public keys (.pem)")
     ap.add_argument("--patch-node", help="MjolnirNode to patch with the verdict")
     ap.add_argument("--namespace", default="default")
     ap.add_argument("--kubectl", default="kubectl")
     args = ap.parse_args()
+    if args.max_age <= 0:
+        print("error: --max-age must be positive", file=sys.stderr)
+        return 2
 
     if args.patch_node and shutil.which(args.kubectl) is None:
         print(f"error: {args.kubectl} not found", file=sys.stderr)
