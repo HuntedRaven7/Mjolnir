@@ -29,6 +29,7 @@ metadata:
     helm.sh/resource-policy: keep
   namespace: kubestellar-console
 spec:
+  storageClassName: mjolnir-local
   accessModes:
   - ReadWriteOnce
   resources:

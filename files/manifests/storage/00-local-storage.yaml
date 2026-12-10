@@ -1,0 +1,56 @@
+# Local workload storage on the encrypted MjolnirState partition.
+# The static PVs need no provisioner. Kubelet creates each directory
+# under /var/lib/mjolnir on first use, and the contents survive reboots.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mjolnir-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: Immediate
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mjolnir-state-0001
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: mjolnir-local
+  hostPath:
+    path: /var/lib/mjolnir/kubernetes/mjolnir-state-0001
+    type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mjolnir-state-0002
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: mjolnir-local
+  hostPath:
+    path: /var/lib/mjolnir/kubernetes/mjolnir-state-0002
+    type: DirectoryOrCreate
+
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mjolnir-state-0003
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+  - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/lib/mjolnir/kubernetes/mjolnir-state-0003
+    type: DirectoryOrCreate

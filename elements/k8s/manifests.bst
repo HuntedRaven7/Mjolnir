@@ -15,6 +15,7 @@ config:
     root="%{install-root}"
     mkdir -p "${root}/usr/share/mjolnir/manifests"
     cp -a /manifests/cilium /manifests/kubestellar "${root}/usr/share/mjolnir/manifests/"
+    cp /manifests/storage/*.yaml "${root}/usr/share/mjolnir/manifests/kubestellar/"
     install -Dm644 /manifests/NOTICE "${root}/usr/share/mjolnir/manifests/NOTICE"
     for manifest in kubestellar/10-kubestellar-console.yaml \
                     kubestellar/20-httproute.yaml; do
