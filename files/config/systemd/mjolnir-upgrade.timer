@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly staged bootc update
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+Unit=mjolnir-upgrade.service
+
+[Install]
+WantedBy=timers.target

@@ -18,6 +18,9 @@ python3 scripts/make-credentials.py --out ./cred --role worker \
   --join-token "$TOKEN" --ca-cert-hash "sha256:$HASH" \
   --endpoint control-plane.example:6443 \
   --wifi-ssid homelab --wifi-psk "$PSK" \
+  --journal-forward-socket collector.example:19532 \
+  --network-config ./network.conf \
+  --auto-upgrade true \
   --tls-ca ./client-ca.pem --image-digest "$IMAGE_DIGEST"
 ```
 
@@ -61,11 +64,41 @@ reset units fail closed.
 
 ### Journal forwarding credential
 
-`make-credentials.py --journal-forward-socket <address>` also writes a
-`journal.forward_to_socket` credential. No component in the Mjolnir image reads
-it. No unit imports it, no journald drop-in sets `ForwardToSocket=`, and no code
-uses the value. Journald forwarding is not enabled; the file is available only
-to provisioning tooling outside the image.
+`make-credentials.py --journal-forward-socket <address>` writes the address to
+`journal.forward_to_socket`. `mjolnir-journal-forward.service` loads that
+credential before journald starts and runs `mjolnir-helper journal-forward`.
+The helper writes `/run/systemd/journald.conf.d/20-mjolnir-forward.conf` with
+`ForwardToSocket=<address>`. The address stays in the credential directory;
+no socket address or key material is stored in the image.
+
+### Wired network credential
+
+`make-credentials.py --network-config <file>` validates the file and writes it
+as `mjolnir.network-config`. Use one of these forms:
+
+```text
+DHCP=yes
+```
+
+```text
+ADDRESS=192.0.2.10/24
+GATEWAY=192.0.2.1
+DNS=192.0.2.53
+```
+
+`GATEWAY` is optional. `DNS` is required with `ADDRESS`. `DHCP=yes` cannot be
+combined with static fields. `mjolnir-wifi.service` runs
+`mjolnir-helper network-config` before `systemd-networkd.service`. The helper
+writes `/run/systemd/network/10-mjolnir.network`. Invalid content stops the
+helper before any file is written.
+
+### Staged update opt-in credential
+
+`make-credentials.py --auto-upgrade true` writes `mjolnir.auto-upgrade`.
+`mjolnir-auto-upgrade.service` reads it before `timers.target` starts and
+creates the wants symlink for `mjolnir-upgrade.timer`. Set the credential to
+`false`, or leave it out, to keep the weekly timer disabled. The helper keeps
+the symlink in sync with the credential on every boot.
 
 ### TPM2 attestation key (AK)
 
@@ -106,7 +139,9 @@ quote, so it cannot reach `verified: true`.
 | `wifi-ssid` | wifi | WiFi network name (station mode) |
 | `wifi-psk` | wifi | 64-character hex WPA2/WPA3 PSK |
 | `varlink-httpd.tls.trust` | varlink-httpd | PEM CA used to verify mTLS clients |
-| `journal.forward_to_socket` | journald | optional socket address for off-node journal export |
+| `journal.forward_to_socket` | journal-forward | optional socket address for off-node journal export |
+| `mjolnir.network-config` | network-config | optional networkd settings: `DHCP=yes`, or `ADDRESS=`, optional `GATEWAY=`, and `DNS=` |
+| `mjolnir.auto-upgrade` | auto-upgrade | `true` enables the weekly staged update timer; `false` or absent leaves it off |
 | `mjolnir.boot-report` | boot report | opt-in: print `bootc status` JSON on the serial console |
 | `mjolnir.image-digest` | attestation | image digest (`sha256:<64 hex>`) from the signed release manifest; required for `verified: true` |
 | `mjolnir.ak-public.pem` | attestation | PEM public key of the off-node provisioned AK; required for a `TPM2_Quote` |
@@ -122,12 +157,13 @@ Boot disabled or with that key explicitly enrolled. It pins the same composefs
 root as the default UKI.
 
 `wifi-*` credentials are optional; without them the node uses wired networking
-only. `join-*` credentials are required on workers and ignored on the control
-plane.
+only. `mjolnir.network-config` is optional too. Without it the helper leaves
+networkd configuration unchanged. `join-*` credentials are required on workers
+and ignored on the control plane.
 
 ## First boot sequence
 
-1. `mjolnir-wifi.service` writes a NetworkManager keyfile to `/etc/NetworkManager/system-connections/<SSID>.nmconnection` and reloads NetworkManager.
+1. `mjolnir-wifi.service` runs `mjolnir-helper network-config`. The helper writes one networkd `.network` file from `mjolnir.network-config` when that credential is present. The same unit writes a NetworkManager keyfile from the WiFi credentials.
 2. `systemd-networkd` obtains an address; `network-online.target` is reached.
 3. `containerd.service` and `kubelet.service` start.
 4. On the control plane, `mjolnir-init.service` runs `kubeadm init`.
@@ -145,13 +181,11 @@ before Kubernetes starts:
   `systemd.journald.forward_to_console=1`. Journald writes warning-level and
   higher entries to the serial console. The kargs live in `kargs.d` and are
   baked into the signed `.cmdline`, so you cannot change them at boot time.
-- Off-node journal export is not enabled in this image. The provisioning tool
-  can write a `journal.forward_to_socket` credential, but nothing in the image
-  imports or reads it, so journald does not gain a `ForwardToSocket=` setting
-  from it. The serial console above is the only pre-cluster diagnostic path.
+- When you supply `journal.forward_to_socket`, `mjolnir-journal-forward.service` writes a journald drop-in before journald starts. Off-node export then works even if the node never joins the cluster. Without the credential, only the serial console above is available.
 
 The serial console carries warnings only, which limits traffic on slow ports.
-No address or key is stored in the image or in this repository.
+When the socket credential is present, the journal drop-in also sends entries
+off node. No address or key is stored in the image or in this repository.
 
 ## Management
 
