@@ -2,7 +2,6 @@
 Description=Point journald at the provisioning log socket
 DefaultDependencies=no
 Before=systemd-journald.service
-After=systemd-tmpfiles-setup.service
 ConditionPathExists=/run/credentials/@system/journal.forward_to_socket
 
 [Service]

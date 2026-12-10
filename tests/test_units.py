@@ -129,6 +129,9 @@ def check_lifecycle() -> list[str]:
             "LoadCredential=journal.forward_to_socket:/run/credentials/@system/journal.forward_to_socket",
             "ExecStart=/usr/bin/mjolnir-helper journal-forward",
             "WantedBy=sysinit.target")
+    if "After=systemd-tmpfiles-setup.service" in (ROOT /
+            "files/config/systemd/mjolnir-journal-forward.service").read_text():
+        errors.append("journal-forward must not wait on tmpfiles after journald")
     require("files/config/systemd/mjolnir-auto-upgrade.service",
             "DefaultDependencies=no",
             "Before=timers.target",
