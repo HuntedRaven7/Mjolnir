@@ -44,10 +44,9 @@ jobs:
   image:
     needs: validate
     runs-on: ubuntu-26.04
-    # A cold BuildStream cache restore can take close to an hour; the image
-    # rebuild itself then needs several hours. Keep the gate from being
-    # cancelled before it can produce a verdict.
-    timeout-minutes: 480
+    # GitHub caps public-repo jobs at 360 minutes. A longer value silently
+    # becomes a cancelled run, which is not a verdict for hard rule 11.
+    timeout-minutes: 360
     # Keep every Podman invocation in the same (root) store. `just` forwards
     # PODMAN to export, lint and the Python content checks; the push step below
     # uses the same store. Otherwise export writes to the rootless store and

@@ -23,6 +23,9 @@
 #   GH_TOKEN, GITHUB_ACTOR  optional. Used to log in when both are set.
 
 set -euo pipefail
+# GHCR rejects large HTTP/2 uploads and downloads with a PROTOCOL_ERROR stream
+# mid-transfer. ORAS is a Go binary, so disable HTTP/2 for both pull and push.
+export GODEBUG=http2client=0
 
 MEDIA_TYPE="application/vnd.buildstream.cas.tar.zst"
 PULL_ATTEMPTS=3

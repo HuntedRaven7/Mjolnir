@@ -102,6 +102,7 @@ test-static:
     python3 tests/test_provisioning_contract.py
     python3 tests/test_secureboot_fixtures.py
     python3 tests/test_ci_secureboot_keys.py
+    python3 tests/test_cache_transport.py
     python3 tests/test_scan_gate.py
     python3 tests/test_verify_image.py
     python3 tests/test_release_gate.py
