@@ -35,20 +35,31 @@ just boot-test    # full install + OVMF boot proof (root, KVM, OVMF required)
 
 ## CI verification scope
 
-Two static gates run on every PR; neither builds an image locally.
+Three static gates run on every PR before the image job. None builds an image
+locally.
 
-- **Cilium kernel options** — `tests/test_kernel_config.py` reads the kernel
-  config script from the FSDK commit pinned in `include/versions.yml`. It checks
-  the BPF options Cilium needs and reports VXLAN as an accepted gap
-  (`--known-gap VXLAN` in `build.yml`): Cilium requests `tunnel-protocol: vxlan`,
+- **Binary pins.** `python3 scripts/update_pins.py --binary-only --check`
+  recomputes the binary sha256 values from `include/versions.yml` and fails
+  when a pin is stale. It does not update git refs, download an image, or
+  build anything.
+- **Cilium kernel options.** `tests/test_kernel_config.py` reads the kernel
+  config script from the FSDK commit pinned in `include/versions.yml`. It
+  checks the BPF options Cilium needs and reports VXLAN as an accepted gap with
+  `--known-gap VXLAN` in `build.yml`. Cilium requests `tunnel-protocol: vxlan`,
   but FSDK does not enable `CONFIG_VXLAN`. It does not check the built kernel,
-  loaded modules, or Cilium readiness; the boot test must cover those.
-- **aarch64** — the `validate-arm64` job checks the committed arm64 varlink
-  pin, confirms every arm64 source URL in `binaries-src.bst` still serves an
-  artifact, and resolves the aarch64 element graph. A missing source or changed
-  committed pin fails the job. It does **not** verify downloaded sha256 values
-  (BuildStream does that at fetch time), compile or link anything, build an
-  aarch64 OCI image, or boot it: the pinned `bst2` image cannot cross-compile.
+  loaded modules, or Cilium readiness. The boot test must cover those.
+- **aarch64.** The `validate-arm64` job checks the committed arm64 varlink
+  pin. It confirms every arm64 source URL in `binaries-src.bst` still serves
+  an artifact and resolves the aarch64 element graph. A missing source or a
+  changed committed pin fails the job. It does not verify downloaded sha256
+  values. BuildStream does that at fetch time. It also does not compile, link,
+  build an aarch64 OCI image, or boot one. The pinned `bst2` image cannot
+  cross-compile.
+
+The PR image job also compares its local build with the published `:testing`
+image and uploads `image-diff.md` as the `mjolnir-image-diff` artifact. The
+comparison is read-only. Pushes to `testing` keep the golden diff step before
+the image push.
 
 ## What the build does
 
@@ -102,6 +113,12 @@ cosign signature and SPDX attestation, and re-tags that exact digest as `:stable
 It never merges, force-pushes or rebuilds. Preflight is always the default;
 `--apply` is required to mutate `:stable`. See `docs/RELEASING.md` for the full
 procedure and recovery options.
+
+A weekly scheduled run of `execute-release.yml` repeats the preflight without
+promotion. It verifies the latest successful `testing` build and fails when
+signature or attestation verification breaks. Only a manual dispatch with
+`dry_run=false` can change `:stable`, move the `stable` branch, or create a
+GitHub Release.
 
 ## Troubleshooting
 

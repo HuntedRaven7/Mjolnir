@@ -9,8 +9,9 @@ on:
 
 permissions: {}
 
-# The golden image diff now runs as part of build.yml on pushes to testing,
-# against the previously published :testing image. It no longer runs on PRs.
+# build.yml emits the golden image diff on pushes to testing against the
+# previously published :testing image. PRs get a read-only diff uploaded as
+# an artifact instead; neither changes the registry.
 
 jobs:
   reproducibility:
