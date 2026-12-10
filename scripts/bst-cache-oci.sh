@@ -28,6 +28,8 @@ set -euo pipefail
 export GODEBUG=http2client=0
 
 MEDIA_TYPE="application/vnd.buildstream.cas.tar.zst"
+PART_MEDIA_TYPE="application/vnd.buildstream.cas.tar.zst.part"
+CHUNK_SIZE="${BST_CACHE_CHUNK_SIZE:-2G}"
 PULL_ATTEMPTS=3
 CACHE_DIR="${BST_CACHE_DIR:-${HOME}/.cache/buildstream}"
 REF="${BST_CACHE_REF:-}"
@@ -109,11 +111,18 @@ pull() {
                 continue
             fi
 
+            local -a parts=()
+            shopt -s nullglob
+            parts=("${tmp}"/cache-part-*)
+            shopt -u nullglob
             if [ ! -f "${tmp}/cache.tar.zst" ]; then
-                echo "==> ${REF}:${tag} carried no cache.tar.zst; trying the next tag"
-                rm -rf "${tmp}"
-                tmp=""
-                break
+                if [ "${#parts[@]}" -eq 0 ]; then
+                    echo "==> ${REF}:${tag} carried no cache parts; trying the next tag"
+                    rm -rf "${tmp}"
+                    tmp=""
+                    break
+                fi
+                cat "${parts[@]}" >"${tmp}/cache.tar.zst"
             fi
 
             mkdir -p "${CACHE_DIR}"
@@ -141,28 +150,40 @@ pull() {
 # partial cache never claims to be the complete one for a graph.
 push() {
     require_ref
-    require_tools oras tar zstd
+    require_tools oras tar zstd split
     login
 
     tmp="$(mktemp -d)"
 
     echo "==> Packing ${CACHE_DIR}"
-    # cas/staging and cas/tmp are transient scratch; everything else is state.
+    local -a parts=() specs=()
+    # A 26 GB single blob dies mid-transfer. Bounded parts finish before the
+    # registry proxy closes the connection and each part has its own retry.
     tar -cf - -C "${CACHE_DIR}" --exclude 'cas/staging' --exclude 'cas/tmp' . |
-        zstd -T0 >"${tmp}/cache.tar.zst"
-    du -h "${tmp}/cache.tar.zst" | awk '{print "    " $1}'
+        zstd -T0 | split -b "${CHUNK_SIZE}" -d -a 4 - "${tmp}/cache-part-"
+    shopt -s nullglob
+    parts=("${tmp}"/cache-part-*)
+    shopt -u nullglob
+    if [ "${#parts[@]}" -eq 0 ]; then
+        echo "packing produced no cache parts" >&2
+        exit 1
+    fi
+    du -ch "${parts[@]}" | tail -1 | awk '{print "    " $1 " total"}'
+    for part in "${parts[@]}"; do
+        specs+=("${part##*/}:${PART_MEDIA_TYPE}")
+    done
 
     # oras rejects absolute paths, so push from inside the temp directory.
     (
         cd "${tmp}"
-        oras push "${REF}:latest" "cache.tar.zst:${MEDIA_TYPE}" >/dev/null
+        oras push "${REF}:latest" "${specs[@]}" >/dev/null
     )
     echo "==> Pushed ${REF}:latest"
 
     if [ -n "${KEY}" ]; then
         (
             cd "${tmp}"
-            oras push "${REF}:${KEY}" "cache.tar.zst:${MEDIA_TYPE}" >/dev/null
+            oras push "${REF}:${KEY}" "${specs[@]}" >/dev/null
         )
         echo "==> Pushed ${REF}:${KEY}"
     fi
