@@ -1,0 +1,52 @@
+name: attest
+
+# Off-image attestation gate. The node only publishes signed evidence; the
+# verifier compares it with release values and writes the CRD verdict.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: attest
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify MjolnirNode attestation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Prepare verifier credentials
+        env:
+          FLEET_KUBECONFIG: ${{ secrets.FLEET_KUBECONFIG }}
+          FLEET_AK_INVENTORY: ${{ secrets.FLEET_AK_INVENTORY }}
+        run: |
+          set -eu
+          if [ -z "$FLEET_KUBECONFIG" ] || [ -z "$FLEET_AK_INVENTORY" ]; then
+            echo "::error::FLEET_KUBECONFIG and FLEET_AK_INVENTORY secrets are required"
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mjolnir-attest/ak-inventory"
+          printf '%s' "$FLEET_KUBECONFIG" > "$RUNNER_TEMP/mjolnir-attest/kubeconfig"
+          printf '%s\n' "$FLEET_AK_INVENTORY" > "$RUNNER_TEMP/mjolnir-attest/ak-inventory/node.pem"
+
+      - name: Verify fleet attestation
+        env:
+          KUBECONFIG: ${{ runner.temp }}/mjolnir-attest/kubeconfig
+          EXPECT_COMPOSEFS: ${{ vars.MJOLNIR_COMPOSEFS_DIGEST }}
+          EXPECT_UKI_PE: ${{ vars.MJOLNIR_UKI_PE_SHA256 }}
+          EXPECT_IMAGE_DIGEST: ${{ vars.MJOLNIR_IMAGE_DIGEST }}
+          EXPECT_PCR11: ${{ vars.MJOLNIR_PCR11 }}
+          MJOLNIR_AK_INVENTORY: ${{ runner.temp }}/mjolnir-attest/ak-inventory
+        run: >-
+          python3 scripts/verify-fleet-attestation.py
+          --kubectl kubectl
+          --verifier scripts/verify-attestation.py

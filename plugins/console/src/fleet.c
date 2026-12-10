@@ -35,8 +35,9 @@
 // wait path either reaps the child or kills it first.
 #define DIAG_TIMEOUT_MS 5000
 #define ACTION_TIMEOUT_MS 15000
-// Staging an image downloads it, so a 15 s deadline would kill a healthy
-// upgrade. Keep a generous bound so the Varlink loop still cannot hang.
+// Staging an image downloads it. mjolnir-upgrade.service owns that wait, so
+// StartUnit returns immediately and BootcStatus reports progress. The bound
+// stays as the unit's documented timeout.
 #define UPGRADE_TIMEOUT_MS (15 * 60 * 1000)
 #define DIAG_OUTPUT_MAX 65536
 #define MAX_UNIT_LEN 128
@@ -438,12 +439,16 @@ static void cmd_publish(void) {
     json_object *j = build_status();
     json_object_object_add(j, "attestation", mjolnir_attestation());
     char *name = node_name();
-    char yaml[16384];
+    char yaml[65536];
+    json_object *att = json_object_object_get(j, "attestation");
     snprintf(yaml, sizeof(yaml),
         "apiVersion: mjolnir.kubestellar.io/v1alpha1\n"
         "kind: MjolnirNode\n"
         "metadata:\n"
         "  name: %s\n"
+        "  annotations:\n"
+        "    mjolnir.kubestellar.io/attestation: |-\n"
+        "      %s\n"
         "spec:\n"
         "  role: %s\n"
         "  varlinkEndpoint: %s\n"
@@ -463,15 +468,15 @@ static void cmd_publish(void) {
         "    interface: %s\n"
         "    state: %s\n"
         "    signal: %s\n",
-        name, jstr(j, "role"), jstr(j, "varlinkEndpoint"),
+        name, json_object_to_json_string_ext(att, JSON_C_TO_STRING_PLAIN),
+        jstr(j, "role"), jstr(j, "varlinkEndpoint"),
         jstr(j, "image"), jstr(j, "version"),
         json_object_get_boolean(json_object_object_get(j, "updateAvailable")) ? "true" : "false",
         jstr(j, "pendingDeployment"),
         json_object_get_boolean(json_object_object_get(j, "rebootRequired")) ? "true" : "false",
         json_object_get_boolean(json_object_object_get(j, "rebootLock")) ? "true" : "false",
         json_object_get_boolean(json_object_object_get(j, "rebootDeferred")) ? "true" : "false",
-        jstr(j, "lastCheck"),
-        jstr(json_object_object_get(j, "attestation"), "method"),
+        jstr(j, "lastCheck"), jstr(att, "method"),
         jstr(json_object_object_get(j, "wifi"), "ssid"),
         jstr(json_object_object_get(j, "wifi"), "interface"),
         jstr(json_object_object_get(j, "wifi"), "state"),
@@ -818,12 +823,11 @@ static json_object *dispatch(json_object *req) {
     }
 
     if (!strcmp(method, "io.mjolnir.Fleet.Upgrade")) {
-        const char *argv[] = { "/usr/bin/bootc", "upgrade", "--download-only", NULL };
-        char out[4096];
-        int rc = run_capture_timeout(argv, out, sizeof(out), UPGRADE_TIMEOUT_MS);
-        char msg[256];
-        snprintf(msg, sizeof(msg), rc == 0 ? "update queued" : "upgrade failed (%d)", rc);
-        return action_result("upgrade", msg);
+        // UPGRADE_TIMEOUT_MS bounds the unit, not this call. BootcStatus
+        // reports staging progress while the Varlink loop stays free.
+        int r = start_unit("mjolnir-upgrade.service");
+        return action_result("upgrade", r < 0 ? "request failed" :
+                             "upgrade requested; see BootcStatus for progress");
     }
     if (!strcmp(method, "io.mjolnir.Fleet.ClearRebootLock")) {
         unlink("/run/reboot-lock");

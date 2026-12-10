@@ -63,12 +63,22 @@ spec:
                     # Set by the verifier (scripts/verify-attestation.py),
                     # never by the node itself.
                     verified: { type: boolean }
+                    reason: { type: string }
+                    nonce: { type: string }
+                    timestamp: { type: string, format: date-time }
                     bootId: { type: string }
                     machineId: { type: string }
                     pcrBank: { type: string }
                     pcrValues:
                       type: object
                       additionalProperties: { type: string }
+                    quote:
+                      type: object
+                      properties:
+                        akPublicKeyPem: { type: string }
+                        attestationBase64: { type: string }
+                        signatureBase64: { type: string }
+                        pcrSelection: { type: string }
                     eventLogHashSha256: { type: string }
                     uki:
                       type: object
@@ -78,6 +88,7 @@ spec:
                     # bootc composefs digest (v1-sha512-12:<128 hex>), not a
                     # dm-verity root hash; kept name for compatibility.
                     usrVerityRootHash: { type: string }
+                    imageDigest: { type: string }
                 reset:
                   type: object
                   properties:

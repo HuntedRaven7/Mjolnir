@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 
 #include <json-c/json.h>
 #include <openssl/evp.h>
@@ -72,6 +73,11 @@ json_object *mjolnir_attestation(void) {
     if (mid) { size_t n = strlen(mid); while (n && mid[n-1] == '\n') mid[--n] = '\0'; }
     json_object_object_add(root, "bootId", json_object_new_string(boot ? boot : ""));
     json_object_object_add(root, "machineId", json_object_new_string(mid ? mid : ""));
+    char ts[32] = "";
+    time_t now = time(NULL);
+    struct tm utc;
+    if (gmtime_r(&now, &utc)) strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    json_object_object_add(root, "timestamp", json_object_new_string(ts));
 
     // Provisioned from the signed release manifest, never invented on the node.
     // The verifier compares this evidence with its pinned image digest.
