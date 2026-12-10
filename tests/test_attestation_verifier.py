@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +21,9 @@ spec = importlib.util.spec_from_file_location("verify_attestation", SCRIPT)
 assert spec and spec.loader
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+TS = "2026-12-08T12:00:00Z"
+PCRS = {"0": "1" * 64, "11": "d" * 64}
 
 ARGS = SimpleNamespace(
     expect_method="tpm2",
@@ -27,11 +31,13 @@ ARGS = SimpleNamespace(
     expect_uki_pe=None,
     expect_image_digest=None,
     expect_pcr11=None,
-    ak_inventory=None,
+    max_age=300,
+    now=NOW,
 )
 
-PCRS = {"0": "1" * 64, "11": "d" * 64}
 BASE = {
+    "nonce": base64.b64encode(TS.encode()).decode(),
+    "timestamp": TS,
     "method": "tpm2",
     "usrVerityRootHash": "a" * 64,
     "uki": {"peHashSha256": "b" * 64},
@@ -41,7 +47,7 @@ BASE = {
 }
 
 
-def attestation(pcrs: dict[str, str]) -> tuple[bytes, bytes]:
+def attestation(pcrs: dict[str, str], nonce: bytes) -> tuple[bytes, bytes]:
     """Marshal a TPMS_ATTEST QUOTE over the selected SHA256 PCRs."""
     indices = sorted(int(k) for k in pcrs)
     select = bytearray(indices[-1] // 8 + 1)
@@ -51,7 +57,7 @@ def attestation(pcrs: dict[str, str]) -> tuple[bytes, bytes]:
         b"".join(bytes.fromhex(pcrs[str(i)]) for i in indices)
     ).digest()
     blob = b"\x00\x04\xffTCG" + struct.pack(">H", 0x8018)
-    blob += b"\x00\x00" * 2  # qualifiedSigner, extraData
+    blob += b"\x00\x00" + struct.pack(">H", len(nonce)) + nonce
     blob += struct.pack(">QII", 0, 0, 0) + b"\x01" + struct.pack(">Q", 0)
     blob += struct.pack(">I", 1) + struct.pack(">HB", 0x000B, len(select))
     blob += bytes(select) + struct.pack(">H", len(digest)) + digest
@@ -80,7 +86,7 @@ def main() -> int:
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        blob, _ = attestation(PCRS)
+        blob, _ = attestation(PCRS, TS.encode())
         quote = make_quote(directory, "valid", blob)
         full = {**BASE, "quote": quote}
 
@@ -112,6 +118,20 @@ def main() -> int:
 
         if mod.verify(full, pinned_args):
             errors.append("complete report with a pinned AK did not verify")
+        fresh = "2026-12-08T12:01:00Z"
+        replay = {**full, "timestamp": fresh,
+                  "nonce": base64.b64encode(fresh.encode()).decode()}
+        reasons = mod.verify(replay, pinned_args)
+        if not reasons or "extraData" not in " ".join(reasons):
+            errors.append(f"replayed quote with a fresh timestamp verified: {reasons}")
+        unbound = {**full, "timestamp": fresh}
+        reasons = mod.verify(unbound, pinned_args)
+        if not reasons or "does not bind" not in " ".join(reasons):
+            errors.append(f"fresh timestamp outside the signed extraData verified: {reasons}")
+        stale_args = SimpleNamespace(**{**vars(pinned_args),
+                                        "now": NOW + timedelta(hours=1)})
+        if not mod.verify(full, stale_args):
+            errors.append("stale report verified")
 
         # An inventory pins the AK public key: a self-carried, unpinned key
         # must fail even when its quote signature is otherwise valid.
@@ -125,7 +145,7 @@ def main() -> int:
         # 0xBF, 0xFA). A pinned quote over that full selection must verify.
         full_pcrs = {str(i): f"{i:02x}" * 64
                      for i in (0, 1, 2, 3, 4, 5, 7, 9, 11, 12, 13, 14, 15)}
-        full_blob, _ = attestation(full_pcrs)
+        full_blob, _ = attestation(full_pcrs, TS.encode())
         full_quote = make_quote(directory, "full", full_blob)
         full_inventory = directory / "full-inventory"
         full_inventory.mkdir()
