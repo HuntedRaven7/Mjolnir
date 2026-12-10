@@ -18,7 +18,7 @@ jobs:
       packages: write
     steps:
       - name: Clean up BuildStream cache package
-        uses: projectbluefin/actions/bootc-build/ghcr-cleanup@14ec598c245fa5039dbc453b3dbd9a2b027ac3fe # v1
+        uses: projectbluefin/actions/bootc-build/ghcr-cleanup@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
         with:
           packages: mjolnir-cache
           older-than: 2 days
