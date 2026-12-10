@@ -95,8 +95,68 @@ def check_persistent_mounts() -> list[str]:
     return errors
 
 
+def check_lifecycle() -> list[str]:
+    """Opt-in upgrades and credential-driven network and journal setup."""
+    errors: list[str] = []
+
+    def require(relative: str, *needles: str) -> str:
+        path = ROOT / relative
+        text = path.read_text() if path.is_file() else ""
+        if not text:
+            errors.append(f"{relative}: missing")
+        for needle in needles:
+            if needle not in text:
+                errors.append(f"{relative}: missing {needle!r}")
+        return text
+
+    require("files/config/systemd/mjolnir-upgrade.service",
+            "Type=oneshot", "ExecStart=/usr/bin/bootc upgrade --download-only")
+    timer = require("files/config/systemd/mjolnir-upgrade.timer",
+                    "OnCalendar=weekly", "Persistent=true",
+                    "Unit=mjolnir-upgrade.service", "[Install]",
+                    "WantedBy=timers.target")
+    if "mjolnir-upgrade" not in timer:
+        errors.append("mjolnir-upgrade.timer: wrong Unit= target")
+    preset = require("files/config/presets/80-mjolnir.preset",
+                     "enable mjolnir-journal-forward.service",
+                     "enable mjolnir-auto-upgrade.service",
+                     "enable mjolnir-wifi.service")
+    if "mjolnir-upgrade.timer" in preset:
+        errors.append("80-mjolnir.preset: the opt-in upgrade timer must not be enabled")
+    require("files/config/systemd/mjolnir-journal-forward.service",
+            "Before=systemd-journald.service",
+            "ConditionPathExists=/run/credentials/@system/journal.forward_to_socket",
+            "LoadCredential=journal.forward_to_socket:/run/credentials/@system/journal.forward_to_socket",
+            "ExecStart=/usr/bin/mjolnir-helper journal-forward",
+            "WantedBy=sysinit.target")
+    if "After=systemd-tmpfiles-setup.service" in (ROOT /
+            "files/config/systemd/mjolnir-journal-forward.service").read_text():
+        errors.append("journal-forward must not wait on tmpfiles after journald")
+    require("files/config/systemd/mjolnir-auto-upgrade.service",
+            "DefaultDependencies=no",
+            "Before=timers.target",
+            "After=systemd-tmpfiles-setup.service",
+            "ExecStart=/usr/bin/mjolnir-helper auto-upgrade",
+            "WantedBy=sysinit.target")
+    helper = (ROOT / "src/mjolnir.c").read_text()
+    if 'read_credential("mjolnir.auto-upgrade"' not in helper:
+        errors.append("mjolnir.c: no longer reads mjolnir.auto-upgrade")
+    wifi = require("files/config/systemd/mjolnir-wifi.service",
+                   "Before=systemd-networkd.service",
+                   "ExecStart=/usr/bin/mjolnir-helper network-config",
+                   "ExecStart=/usr/bin/mjolnir-helper wifi")
+    if wifi.index("network-config") > wifi.index("mjolnir-helper wifi"):
+        errors.append("mjolnir-wifi.service: network-config must run before WiFi")
+    updates = require("docs/UPDATES.md", "mjolnir.auto-upgrade",
+                      "mjolnir-auto-upgrade.service")
+    if "systemctl enable --now mjolnir-upgrade.timer" in updates:
+        errors.append("UPDATES.md still requires a manual re-enable after reboot")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
+    errors.extend(check_lifecycle())
     for d in UNIT_DIRS:
         for unit in d.glob("*"):
             if not unit.is_file():

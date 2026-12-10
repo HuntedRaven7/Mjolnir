@@ -85,3 +85,19 @@ rebuilt the same version, and the image content will change.
 Every pin is still verified by BuildStream at build time. The script only
 produces candidates for review; it never bypasses the signature/digest checks
 in `elements/k8s/binaries-src.bst` or `tests/test_pins.py`.
+
+## Staged updates on a node
+
+`mjolnir-upgrade.service` runs `bootc upgrade --download-only`. It stages a new
+image and writes `/run/reboot-required`; kured reboots the node after cordoning
+and draining it.
+
+The weekly `mjolnir-upgrade.timer` is not enabled by `80-mjolnir.preset`.
+Set `mjolnir.auto-upgrade` to `true` once on the provisioning host. The
+`mjolnir-auto-upgrade.service` oneshot reads that credential and creates
+`/etc/systemd/system/timers.target.wants/mjolnir-upgrade.timer` before
+`timers.target` starts. Set the credential to `false` or omit it to keep the
+timer disabled. `/etc` is tmpfs on every boot, so the helper recreates the
+link from the credential after each reboot.
+
+`mjolnir-upgrade.service` can also be started on demand from Varlink.
