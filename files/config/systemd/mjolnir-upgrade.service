@@ -1,0 +1,6 @@
+[Unit]
+Description=Stage a bootc update without rebooting
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bootc upgrade --download-only

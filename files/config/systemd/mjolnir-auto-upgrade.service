@@ -1,0 +1,12 @@
+[Unit]
+Description=Opt in to the weekly staged update timer
+DefaultDependencies=no
+Before=timers.target
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mjolnir-helper auto-upgrade
+
+[Install]
+WantedBy=sysinit.target
