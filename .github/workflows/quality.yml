@@ -1,22 +1,18 @@
 name: quality
 
 on:
-  pull_request:
-    branches: [testing]
   schedule:
     - cron: "23 5 * * 1"   # weekly reproducibility check
   workflow_dispatch:
 
 permissions: {}
 
-# build.yml emits the golden image diff on pushes to testing against the
-# previously published :testing image. PRs get a read-only diff uploaded as
-# an artifact instead; neither changes the registry.
+# Weekly schedule and manual dispatch only. Both jobs are reproducibility and
+# SBOM checks, not PR gates; build.yml owns the PR and push image gates.
 
 jobs:
   reproducibility:
     name: Reproducibility
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 240
     steps:
@@ -29,8 +25,8 @@ jobs:
 
   sbom:
     name: BST-native SPDX SBOM
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
+
     timeout-minutes: 60
     permissions:
       contents: read

@@ -57,7 +57,7 @@ variables:
   homelab-console-sign-in: "false"
   homelab-console-allowed-logins: ""
   homelab-console-admin-logins: ""
-  # Default host name for the storage node role.
+  # Storage node hostname substituted into cluster manifests at build time.
   homelab-storage-node: "mjolnir"
 
   # -------------------------------------------------------------------------

@@ -5,9 +5,10 @@
 Make flightctl the fleet plane and remove KubeStellar, without adding a shell,
 interpreter, Containerfile, mutable source pin, or secret to the bootc image,
 and without weakening the signed-UKI boot chain. Kubernetes stays upstream
-kubeadm 1.37.3. `bootc upgrade --download-only` plus kured stays the only OS
-update path. Every change lands as a topic-branch PR targeting `testing` with
-a completed green `image` check.
+kubeadm at the version pinned in `include/versions.yml`. The
+`bootc upgrade --download-only` plus kured path stays the only OS update path.
+Every change lands as a topic-branch PR targeting `testing` with a completed
+green `image` check.
 
 ## 1. Target composition and ownership
 
@@ -38,11 +39,11 @@ A node can never set its own verdict.
 ## 2. Server placement: off-node quadlets
 
 Helm `oci://quay.io/flightctl/charts/flightctl` on the kubeadm cluster is
-viable on 1.37.3, but it adds Gateway API CRDs, cert-manager, PostgreSQL,
-Redis and five server images to the pinned graph and puts the fleet plane in
-the same failure domain as the single control plane it manages. etcd loss, a
-failed sealed upgrade, or a factory reset would blind fleet management and
-attestation exactly when recovery needs them.
+viable on the pinned Kubernetes version, but it adds Gateway API CRDs,
+cert-manager, PostgreSQL, Redis and five server images to the pinned graph and
+puts the fleet plane in the same failure domain as the single control plane it
+manages. etcd loss, a failed sealed upgrade, or a factory reset would blind
+fleet management and attestation exactly when recovery needs them.
 
 Off-node quadlets need one additional host and a network path from nodes, but
 keep the fleet plane available during cluster rebuild, remove the extra
