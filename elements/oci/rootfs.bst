@@ -39,7 +39,7 @@ config:
     mkdir -p "${root}/usr/lib" "${root}/etc"
     cat > "${root}/usr/lib/os-release" <<'EOF'
     NAME="Mjolnir"
-    PRETTY_NAME="Mjolnir (FSDK bootc server)"
+    PRETTY_NAME="%{image-name} (FSDK bootc %{variant-id})"
     ID=mjolnir
     ID_LIKE="fedoraproject"
     ANSI_COLOR="1;34"
@@ -47,7 +47,7 @@ config:
     BUG_REPORT_URL="https://github.com/quinn/Mjolnir/issues"
     VERSION_ID="0"
     IMAGE_VERSION="0"
-    VARIANT_ID="server"
+    VARIANT_ID="%{variant-id}"
     EOF
     ln -sf ../usr/lib/os-release "${root}/etc/os-release"
 
