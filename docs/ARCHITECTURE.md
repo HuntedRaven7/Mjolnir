@@ -208,10 +208,11 @@ bst build oci/mjolnir.bst
   → GHCR push (:testing from the testing branch; :stable on promotion)
 ```
 
-The BuildStream cache is snapshotted to `ghcr.io/<owner>/mjolnir-cache` as an
-OCI artifact between CI runs (`scripts/bst-cache-oci.sh`) so a run that changes
-one element does not rebuild the whole FSDK graph. Cache failures are
-non-fatal; the public read-only FSDK caches remain the primary source.
+The BuildStream cache is snapshotted to `ghcr.io/<owner>/mjolnir-cache-v2` as
+chunked OCI parts between CI runs (`scripts/bst-cache-oci.sh`) so a run that
+changes one element does not rebuild the whole FSDK graph. Cache failures are
+non-fatal; the public read-only FSDK caches remain the primary source. The
+older single-blob `mjolnir-cache` package is retired.
 
 Only the artifact-level `projectbluefin/actions` are reusable here: `scan-image`,
 `sign-and-publish`, `create-manifest`, `create-release`, `ghcr-cleanup`,

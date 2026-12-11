@@ -53,7 +53,7 @@ jobs:
       - name: Install tools
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          bash scripts/prepare-runner-apt.sh
           sudo apt-get install -y -qq skopeo jq >/dev/null
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

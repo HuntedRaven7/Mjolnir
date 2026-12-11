@@ -44,10 +44,9 @@ jobs:
   image:
     needs: validate
     runs-on: ubuntu-26.04
-    # A cold BuildStream cache restore can take close to an hour; the image
-    # rebuild itself then needs several hours. Keep the gate from being
-    # cancelled before it can produce a verdict.
-    timeout-minutes: 480
+    # GitHub caps public-repo jobs at 360 minutes. A longer value silently
+    # becomes a cancelled run, which is not a verdict for hard rule 11.
+    timeout-minutes: 360
     # Keep every Podman invocation in the same (root) store. `just` forwards
     # PODMAN to export, lint and the Python content checks; the push step below
     # uses the same store. Otherwise export writes to the rootless store and
@@ -97,7 +96,7 @@ jobs:
       - name: Restore BuildStream cache
         continue-on-error: true
         env:
-          BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache
+          BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache-v2
           BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/versions.yml', 'elements/freedesktop-sdk.bst') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -157,8 +156,9 @@ jobs:
       - name: Generate Secure Boot fixtures
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq python3-cryptography ovmf binutils unzip
+          bash scripts/prepare-runner-apt.sh
+          sudo apt-get install -y -qq python3-cryptography binutils unzip
+          bash scripts/ensure-ovmf.sh
           # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
           # owned by root, which breaks the unprivileged `just bst` below.
           RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -189,8 +189,9 @@ jobs:
         env:
           FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 ovmf binutils swtpm swtpm-tools systemd-repart
+          bash scripts/prepare-runner-apt.sh
+          sudo apt-get install -y -qq qemu-system-x86 binutils swtpm swtpm-tools systemd-repart
+          bash scripts/ensure-ovmf.sh
           just boot-test
 
       - name: Upload Secure Boot serial logs
@@ -377,7 +378,7 @@ jobs:
         if: always() && github.event_name != 'pull_request'
         continue-on-error: true
         env:
-          BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache
+          BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache-v2
           BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/versions.yml', 'elements/freedesktop-sdk.bst') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
