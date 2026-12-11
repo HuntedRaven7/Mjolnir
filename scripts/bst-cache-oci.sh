@@ -15,7 +15,7 @@
 # workflow carries `continue-on-error`.
 #
 # Environment:
-#   BST_CACHE_REF  required. e.g. ghcr.io/owner/mjolnir-cache
+#   BST_CACHE_REF  required. e.g. ghcr.io/owner/mjolnir-cache-v2
 #   BST_CACHE_KEY  optional. A graph-derived key; when set, a second tag is
 #                  written so a cache matching the current graph is preferred
 #                  over the rolling one.
@@ -52,7 +52,7 @@ trap cleanup EXIT
 
 require_ref() {
     if [ -z "${REF}" ]; then
-        echo "BST_CACHE_REF is not set (e.g. ghcr.io/owner/mjolnir-cache)" >&2
+        echo "BST_CACHE_REF is not set (e.g. ghcr.io/owner/mjolnir-cache-v2)" >&2
         exit 1
     fi
 }
