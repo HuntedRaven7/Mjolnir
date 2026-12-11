@@ -21,9 +21,12 @@ clusters and the mTLS Varlink API.
 The boot test installs the built image with `bootc install to-disk` directly
 (no custom installer), extracts the signed `.cmdline` from the installed UKI,
 recomputes the composefs digest from the image under test, and boots the disk
-under OVMF. It asserts the signed cmdline, `bootc status`, absence of failed
-units, image provenance, and that the separately signed debug UKI pins the same
-root as a distinct systemd-boot entry. See
+under OVMF. It asserts that the installed UKI pins that locally computed
+digest, that the booted image opens its Varlink socket, that no systemd unit
+failed, and that the separately signed debug UKI pins the same root as a
+distinct systemd-boot entry. It does not run `bootc status` or verify a
+signature: the `.cmdline` is read from the UKI and the digest is compared
+with a digest computed from the local image. See
 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 
 Run it locally with `sudo just boot-test` after `just build`; it needs root,

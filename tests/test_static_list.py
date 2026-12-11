@@ -48,14 +48,17 @@ def main() -> int:
     static = _tests(_recipe(justfile, "test-static"))
     if not static:
         errors.append("Justfile: test-static has no test commands")
-    for path in static:
+    test = _tests(_recipe(justfile, "test"))
+    for path in static | test:
         count = justfile.count(path)
         if count != 1:
             errors.append(f"Justfile: {path} appears {count} times (expected once)")
 
-    test = _tests(_recipe(justfile, "test"))
-    if test - IMAGE_TESTS:
-        errors.append(f"Justfile: test still carries static commands: {sorted(test - IMAGE_TESTS)}")
+    if test & static:
+        errors.append(f"Justfile: test still carries static commands: {sorted(test & static)}")
+    missing_image = sorted(IMAGE_TESTS - test)
+    if missing_image:
+        errors.append(f"Justfile: test is missing image tests: {missing_image}")
     if not re.search(r"^test:\s*test-static\s*$", justfile, re.MULTILINE):
         errors.append("Justfile: test must depend on test-static")
 
@@ -63,9 +66,9 @@ def main() -> int:
     if ci != "just test-static" or _tests(ci):
         errors.append(f"CI: Static checks must be exactly 'just test-static', got {ci!r}")
     present = {f"tests/{p.name}" for p in (ROOT / "tests").glob("test_*.py")}
-    wired = static | IMAGE_TESTS | _tests(workflow)
+    wired = static | test | _tests(workflow)
     for path in sorted(present - wired):
-        errors.append(f"test file is not wired: {path} (test-static, image tests or CI)")
+        errors.append(f"test file is not wired: {path} (test-static, test or CI)")
 
     if errors:
         print("Static list guard FAILED:", file=sys.stderr)
