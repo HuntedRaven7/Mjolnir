@@ -60,8 +60,8 @@ jobs:
         with:
           cosign-release: 'v3.1.6'
 
-      # Resolve the candidate commit and confirm a successful build exists for
-      # that exact SHA. With no override this is testing HEAD.
+      # Resolve the candidate commit and confirm a successful push build on
+      # testing exists for that exact SHA. With no override this is testing HEAD.
       - name: Resolve candidate
         id: candidate
         env:
@@ -82,11 +82,12 @@ jobs:
           echo "Candidate: ${SHA}"
 
           RUN=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${SHA}&status=success" \
-            --jq '.workflow_runs[0].id // empty')
+            --jq '[.workflow_runs[] | select(.head_branch == "testing" and .event == "push") | .id][0] // empty')
           if [ -z "${RUN}" ]; then
-            echo "::error::No successful build workflow run for ${SHA}; cannot promote" >&2
+            echo "::error::No successful testing-branch push build workflow run for ${SHA}; cannot promote" >&2
             exit 1
           fi
+
           # A green workflow run can still have skipped the image job. Hard
           # rule 11 needs that job's own completed, successful conclusion.
           IMAGE_CONCLUSION=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN}/jobs" \
