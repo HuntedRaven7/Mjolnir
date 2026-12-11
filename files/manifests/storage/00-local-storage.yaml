@@ -1,6 +1,10 @@
 # Local workload storage on the encrypted MjolnirState partition.
 # The static PVs need no provisioner. Kubelet creates each directory
 # under /var/lib/mjolnir on first use, and the contents survive reboots.
+# Each PV is pinned by nodeAffinity to the node holding its directory:
+# ${HOMELAB_STORAGE_NODE} is replaced at build time by the control-plane node's
+# hostname. The default is "mjolnir", set by homelab-storage-node in
+# include/versions.yml.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
@@ -14,6 +18,14 @@ kind: PersistentVolume
 metadata:
   name: mjolnir-state-0001
 spec:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ${HOMELAB_STORAGE_NODE}
   capacity:
     storage: 8Gi
   accessModes:
@@ -29,6 +41,14 @@ kind: PersistentVolume
 metadata:
   name: mjolnir-state-0002
 spec:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ${HOMELAB_STORAGE_NODE}
   capacity:
     storage: 8Gi
   accessModes:
@@ -45,6 +65,14 @@ kind: PersistentVolume
 metadata:
   name: mjolnir-state-0003
 spec:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values:
+          - ${HOMELAB_STORAGE_NODE}
   capacity:
     storage: 8Gi
   accessModes:
