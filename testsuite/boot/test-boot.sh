@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Full install + OVMF boot proof for the signed composefs UKI, plus two
-# Secure Boot + swtpm cases that consume the published UKI/variable-store
-# fixtures.
+# Secure Boot + swtpm cases that consume locally generated
+# UKI/variable-store fixtures from `just fixtures`.
 #
 # Runs on the CI runner (root required). There is no shell in the image: the
 # image is installed with `bootc install to-disk`, the installed UKI is checked
@@ -31,6 +31,18 @@ fail() {
 pass() { echo "PASS: $*"; }
 need() { command -v "$1" >/dev/null || fail "missing tool: $1"; }
 
+# A swtpm pid file can outlive the daemon QEMU shut down. Never signal a pid
+# the kernel may have recycled for an unrelated process.
+stop_swtpm_pid() {
+  local pidfile="$1" old
+  [ -f "$pidfile" ] || return 0
+  old=$(cat "$pidfile") || return 0
+  if kill -0 "$old" 2>/dev/null &&
+     tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q swtpm; then
+    kill "$old" 2>/dev/null || true
+  fi
+}
+
 for t in podman qemu-system-x86_64 objcopy losetup blkid mount umount find openssl base64 sudo; do
   need "$t"
 done
@@ -46,7 +58,7 @@ cleanup_boot() {
   for l in "${CASE_LOOPS[@]:-}"; do [ -n "$l" ] && sudo losetup -d "$l" 2>/dev/null; done
   for p in "${CASE_QEMU_PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   for f in "$WORK"/secureboot-*/tpm/swtpm.pid; do
-    [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null
+    stop_swtpm_pid "$f"
   done
   sudo podman rm -f mjolnir-boot-src 2>/dev/null
 }
@@ -390,18 +402,10 @@ boot_case() {
 # same tpmstate dir: the dir keeps enrollment state while the new process
 # resets volatile PCRs, which is what a real reboot does.
 start_swtpm() {
-  local cd="$1" tpm label old
+  local cd="$1" tpm label
   tpm="$cd/tpm"
   label=${cd##*/}
-  if [ -f "$tpm/swtpm.pid" ]; then
-    old=$(cat "$tpm/swtpm.pid")
-    # The pid file can outlive the daemon QEMU shut down. Never signal a pid
-    # that the kernel may have recycled for an unrelated process.
-    if kill -0 "$old" 2>/dev/null &&
-       tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q swtpm; then
-      kill "$old" 2>/dev/null || true
-    fi
-  fi
+  stop_swtpm_pid "$tpm/swtpm.pid"
   rm -f "$tpm/swtpm.pid" "$tpm/swtpm.sock"
   "$SWTPM" socket --tpmstate "dir=$tpm" \
     --ctrl "type=unixio,path=$tpm/swtpm.sock" \
@@ -476,7 +480,7 @@ secureboot_cases() {
       assert_needle "$UNKNOWN_LOG" "$NEEDLE_FAILED" unknown
       assert_no_needle "$UNKNOWN_LOG" "$NEEDLE_UNLOCK" unknown
     fi
-    kill "$(cat "$tpm/swtpm.pid")" 2>/dev/null || true
+    stop_swtpm_pid "$tpm/swtpm.pid"
   done
   echo "Secure Boot serial logs: $SIGNED_LOG, $UNKNOWN_LOG"
 }

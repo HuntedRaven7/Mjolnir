@@ -23,17 +23,22 @@ METHODS = (
 
 
 def credential_run(out: Path, socket: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts/make-credentials.py"),
-            "--out", str(out),
-            "--role", "control-plane",
-            "--journal-forward-socket", socket,
-        ],
-        capture_output=True,
-        text=True,
-    )
+    script = ROOT / "scripts/make-credentials.py"
+    args = [
+        sys.executable,
+        str(script),
+        "--out", str(out),
+        "--role", "control-plane",
+    ]
+    # The provisioning branch adds these flags together with --postgres-password.
+    if "--postgres-password" in script.read_text():
+        args += [
+            "--postgres-password", "test-postgres-password",
+            "--console-jwt-secret", "test-console-jwt-secret",
+            "--console-bootstrap-token", "test-console-bootstrap-token",
+        ]
+    args += ["--journal-forward-socket", socket]
+    return subprocess.run(args, capture_output=True, text=True)
 
 
 def main() -> int:
