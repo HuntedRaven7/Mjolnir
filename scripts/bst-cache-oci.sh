@@ -115,15 +115,13 @@ pull() {
             shopt -s nullglob
             parts=("${tmp}"/cache-part-*)
             shopt -u nullglob
-            if [ ! -f "${tmp}/cache.tar.zst" ]; then
-                if [ "${#parts[@]}" -eq 0 ]; then
-                    echo "==> ${REF}:${tag} carried no cache parts; trying the next tag"
-                    rm -rf "${tmp}"
-                    tmp=""
-                    break
-                fi
-                cat "${parts[@]}" >"${tmp}/cache.tar.zst"
+            if [ "${#parts[@]}" -eq 0 ]; then
+                echo "==> ${REF}:${tag} has no cache parts; trying the next tag"
+                rm -rf "${tmp}"
+                tmp=""
+                break
             fi
+            cat "${parts[@]}" >"${tmp}/cache.tar.zst"
 
             mkdir -p "${CACHE_DIR}"
             if zstd -d -c "${tmp}/cache.tar.zst" | tar -xf - -C "${CACHE_DIR}"; then

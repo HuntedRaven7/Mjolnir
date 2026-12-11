@@ -18,7 +18,7 @@ have_firmware && exit 0
 
 for attempt in 1 2 3; do
     echo "==> Installing ovmf (attempt ${attempt}/3)"
-    if sudo apt-get update -qq && sudo apt-get install -y -qq ovmf && have_firmware; then
+    if bash scripts/prepare-runner-apt.sh && sudo apt-get install -y -qq ovmf && have_firmware; then
         exit 0
     fi
     sleep 10

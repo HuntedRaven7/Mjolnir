@@ -156,7 +156,7 @@ jobs:
       - name: Generate Secure Boot fixtures
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
+          bash scripts/prepare-runner-apt.sh
           sudo apt-get install -y -qq python3-cryptography binutils unzip
           bash scripts/ensure-ovmf.sh
           # Earlier sudo podman steps leave crun's cache under XDG_RUNTIME_DIR
@@ -189,7 +189,7 @@ jobs:
         env:
           FIXTURE_DIR: ${{ github.workspace }}/fixtures-out
         run: |
-          sudo apt-get update -qq
+          bash scripts/prepare-runner-apt.sh
           sudo apt-get install -y -qq qemu-system-x86 binutils swtpm swtpm-tools systemd-repart
           bash scripts/ensure-ovmf.sh
           just boot-test
