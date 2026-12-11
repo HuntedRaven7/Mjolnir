@@ -31,7 +31,8 @@ just release --apply sha=<40-char> # recovery: promote a specific already-tested
 What preflight does:
 
 1. Resolves the candidate commit (testing HEAD unless `sha=` is given).
-2. Confirms a successful `build` workflow run exists for that exact SHA.
+2. Confirms a successful `build` workflow run from a push to `testing` exists
+   for that exact SHA; pull-request or other-branch runs do not qualify.
 3. Resolves the `:testing` image digest from that run's artifact.
 4. Verifies the cosign keyless signature and SPDX attestation with
    `scripts/verify-image.sh`.
@@ -54,9 +55,9 @@ no-op. A missing or unsigned candidate fails the release.
 ## Weekly rehearsal
 
 `execute-release.yml` runs a read-only preflight every Monday at 06:47 UTC.
-It resolves the latest successful `testing` build, verifies its signature and
-SPDX attestation, and compares its digest with `:stable`. The run fails when
-any verification step fails. It never promotes a digest, moves the `stable`
+It resolves the latest successful push build on `testing`, verifies its
+signature and SPDX attestation, and compares its digest with `:stable`. The run
+fails when any verification step fails. It never promotes a digest, moves the `stable`
 branch, or creates a Release. Those steps require a manual dispatch with
 `dry_run=false`. The rehearsal uses `github.token` for read-only API and
 registry lookups.
