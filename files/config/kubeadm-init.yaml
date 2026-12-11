@@ -37,4 +37,5 @@ cgroupDriver: systemd
 readOnlyPort: 0
 protectKernelDefaults: true
 rotateCertificates: true
-serverTLSBootstrap: true
+# No CSR approver ships in this image; enabling server TLS bootstrap would
+# leave kubelet serving-certificate requests Pending forever.

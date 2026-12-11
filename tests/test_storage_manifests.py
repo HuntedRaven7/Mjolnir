@@ -16,6 +16,13 @@ POSTGRES_UID = "70"
 POSTGRES_GID = "70"
 POSTGRES_DIGEST = "sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609"
 STORAGE_TMPFILES = ROOT / "files/config/tmpfiles.d/mjolnir-storage.conf"
+NODE_PLACEHOLDER = "${HOMELAB_STORAGE_NODE}"
+# Documented default in include/versions.yml: the image's default hostname.
+STORAGE_NODE_DEFAULT = "mjolnir"
+CONTROL_PLANE_TOLERATIONS = {
+    "node-role.kubernetes.io/control-plane": ("Exists", "NoSchedule"),
+    "node-role.kubernetes.io/master": ("Exists", "NoSchedule"),
+}
 
 
 def documents(path: Path) -> list[str]:
@@ -92,8 +99,53 @@ def volumes() -> list[dict]:
                           "size": gib(capacity.group("body")) if capacity else None,
                           "modes": access_modes(doc), "path": scalar(host, "path"),
                           "type": scalar(host, "type"),
-                          "reclaim": scalar(doc, "persistentVolumeReclaimPolicy")})
+                          "reclaim": scalar(doc, "persistentVolumeReclaimPolicy"),
+                          "doc": doc})
     return found
+
+
+def template_spec(doc: str) -> str:
+    template = re.search(r"(?m)^  template:[ \t]*\n(?P<body>(?:[ \t]+.*\n|[ \t]*\n)*)", doc)
+    if not template:
+        return ""
+    spec = re.search(r"(?m)^    spec:[ \t]*\n(?P<body>(?:[ \t]+.*\n|[ \t]*\n)*)",
+                     template.group("body"))
+    return spec.group("body") if spec else ""
+
+
+def pod_templates() -> list[tuple[str, str]]:
+    found = []
+    for filename in ("10-kubestellar-console.yaml", "20-postgres.yaml",
+                     "10-kubestellar-full.yaml"):
+        for doc in documents(KUBESTELLAR / filename):
+            if kind(doc) in ("Deployment", "StatefulSet", "Job") and \
+                    re.search(r"(?m)^  template:\s*$", doc):
+                found.append((f"{filename} {kind(doc)} {name(doc)}", doc))
+    return found
+
+
+def tolerations(spec: str) -> dict[str, tuple[str, str]]:
+    block = re.search(r"(?m)^      tolerations:[ \t]*\n(?P<body>(?:[ \t]+.*\n|[ \t]*\n)*)", spec)
+    if not block:
+        return {}
+    found = {}
+    for entry in re.split(r"(?m)^      - ", block.group("body"))[1:]:
+        key = scalar(entry, "key")
+        if key:
+            found[key] = (scalar(entry, "operator") or "", scalar(entry, "effect") or "")
+    return found
+
+
+def pinned_to_node(doc: str) -> bool:
+    block = re.search(r"(?m)^  nodeAffinity:[ \t]*\n(?P<body>(?:[ \t]+.*\n|[ \t]*\n)*)", doc)
+    if not block or "requiredDuringSchedulingIgnoredDuringExecution" not in block.group("body"):
+        return False
+    return bool(re.search(
+        r"(?m)^[ \t]+- key:[ \t]*kubernetes\.io/hostname[ \t]*\n"
+        r"[ \t]+operator:[ \t]*In[ \t]*\n"
+        r"[ \t]+values:[ \t]*\n"
+        r"[ \t]+-[ \t]+" + re.escape(NODE_PLACEHOLDER) + r"[ \t]*$",
+        block.group("body")))
 
 
 def main() -> int:
@@ -136,6 +188,14 @@ def main() -> int:
         seen_paths.add(pv["path"])
         if pv["size"] is None or pv["size"] <= 0:
             errors.append(f"{label}: missing capacity")
+        if not pinned_to_node(pv["doc"]):
+            errors.append(f"{label}: nodeAffinity does not pin the PV to {NODE_PLACEHOLDER}")
+
+    for label, doc in pod_templates():
+        found = tolerations(template_spec(doc))
+        for key, expected in CONTROL_PLANE_TOLERATIONS.items():
+            if found.get(key) != expected:
+                errors.append(f"{label}: missing toleration {key}:{expected[1]}")
     if not any((pv["class"] or "") == "" for pv in pvs):
         errors.append("storage manifests: no empty-class PV for the unmodified Postgres claim")
 
@@ -211,6 +271,22 @@ def main() -> int:
     target = 'cp /manifests/storage/*.yaml "${root}/usr/share/mjolnir/manifests/kubestellar/"'
     if target not in bst:
         errors.append("elements/k8s/manifests.bst: storage manifests are not installed")
+    mapping = f"s/{NODE_PLACEHOLDER}/%{{homelab-storage-node}}/g"
+    if mapping not in bst:
+        errors.append("elements/k8s/manifests.bst: no substitution for the storage node placeholder")
+    if "kubestellar/00-local-storage.yaml" not in bst:
+        errors.append("elements/k8s/manifests.bst: storage PV manifest is not substituted")
+    versions = (ROOT / "include/versions.yml").read_text()
+    if not re.search(r"(?m)^[ \t]+homelab-storage-node:[ \t]*[\"']?"
+                     + re.escape(STORAGE_NODE_DEFAULT) + r"[\"']?[ \t]*$", versions):
+        errors.append("include/versions.yml: no default for homelab-storage-node")
+    if re.search(r"(?m)^[ \t]+homelab-storage-node:", bst):
+        errors.append("elements/k8s/manifests.bst: storage node default must come from versions.yml")
+    rendered = (STORAGE / "00-local-storage.yaml").read_text().replace(
+        NODE_PLACEHOLDER, STORAGE_NODE_DEFAULT)
+    if "${HOMELAB_" in rendered or not re.search(
+            r"(?m)^[ \t]+-[ \t]+" + re.escape(STORAGE_NODE_DEFAULT) + r"[ \t]*$", rendered):
+        errors.append("storage manifests: node placeholder substitution is incomplete")
     apply = (ROOT / "src/mjolnir.c").read_text()
     dirs = re.search(r"const char \*dirs\[\] = \{(?P<body>.*?)\};", apply, re.DOTALL)
     if not dirs or 'MANIFEST_DIR "/kubestellar"' not in dirs.group("body"):

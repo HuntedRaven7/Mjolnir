@@ -65,21 +65,24 @@ def test_every_present_test_file_is_wired() -> None:
     justfile = (ROOT / "Justfile").read_text()
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
     static = static_list._tests(static_list._recipe(justfile, "test-static"))
-    image = static_list._tests(static_list._recipe(justfile, "test")) | \
-        static_list.IMAGE_TESTS
+    image = static_list._tests(static_list._recipe(justfile, "test"))
     ci = static_list._tests(workflow)
     present = {f"tests/{p.name}" for p in (ROOT / "tests").glob("test_*.py")}
 
     missing = sorted(present - static - image - ci)
     assert not missing, f"unwired test files: {missing}"
+    assert not static_list.IMAGE_TESTS - image, \
+        f"unwired image tests: {sorted(static_list.IMAGE_TESTS - image)}"
     assert "tests/test_tpm_quote.py" in static
     assert "tests/test_boot_state_contract.py" in static
 
 
-def test_ssh_gate_catches_clients_and_libdir() -> None:
+def test_path_gate_catches_shells_interpreters_and_libdir() -> None:
     for path in ("usr/bin/ssh-agent", "usr/bin/ssh-add",
                  "usr/bin/ssh-keyscan", "usr/bin/sftp-server",
-                 "usr/lib/openssh/ssh-keysign"):
+                 "usr/lib/openssh/ssh-keysign",
+                 "bin/sh", "usr/bin/bash",
+                 "usr/lib/python3/lib/python3.12/x"):
         assert content.check_paths([path]), f"image gate misses /{path}"
 
 

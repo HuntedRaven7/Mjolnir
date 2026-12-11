@@ -57,6 +57,8 @@ variables:
   homelab-console-sign-in: "false"
   homelab-console-allowed-logins: ""
   homelab-console-admin-logins: ""
+  # Storage node hostname substituted into cluster manifests at build time.
+  homelab-storage-node: "mjolnir"
 
   # -------------------------------------------------------------------------
   # kured (coordinated Kubernetes reboots)

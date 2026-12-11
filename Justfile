@@ -5,7 +5,7 @@ podman := env("PODMAN", "podman")
 image_name := env("BUILD_IMAGE_NAME", "mjolnir")
 image_tag := env("BUILD_IMAGE_TAG", "latest")
 bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d")
-registry := env("IMAGE_REGISTRY", "ghcr.io/quinn")
+registry := env("IMAGE_REGISTRY", "ghcr.io/huntedraven7")
 
 # Run any bst command inside the bst2 container.
 bst *ARGS:
@@ -31,9 +31,10 @@ cache-push:
 validate:
     just bst show oci/mjolnir.bst
 
-# Build the final OCI element.
-bst-build:
-    just bst build oci/mjolnir.bst
+# Build the final OCI element. `arch` needs a native builder of that
+# architecture; this repo does not cross-compile.
+bst-build arch="x86_64":
+    just bst -o arch "{{arch}}" build oci/mjolnir.bst
 
 # Checkout the OCI layout and load it into podman. The image intentionally has
 # no shell, so the export step does not use a Dockerfile `RUN`.
@@ -72,11 +73,18 @@ sbom:
     echo "wrote sbom_out/mjolnir.spdx.json"
 
 # Full local build.
-build: bst-build export
+build arch="x86_64": (bst-build arch) (export arch)
 
 # bootc structural validation.
 lint:
     {{podman}} run --rm --privileged "{{image_name}}:{{image_tag}}" bootc container lint
+
+# PR validate checks that need no built image, including the aarch64 graph.
+ci-static:
+    python3 scripts/update_pins.py --binary-only --check
+    python3 tests/test_kernel_config.py --known-gap VXLAN
+    python3 tests/test_arm64_pins.py
+    just bst -o arch aarch64 show oci/mjolnir.bst
 
 # Static checks (no built image). Single source of truth shared with CI.
 test-static:

@@ -96,6 +96,41 @@ static void run(const char *const argv[]) {
         exit(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
 }
 
+// Pipe one tool's generated YAML into the next, with no shell or temp file.
+static void run_pipeline(const char *const first[], const char *const second[]) {
+    int fds[2];
+    if (pipe(fds) < 0) die("pipe");
+    pid_t a = fork();
+    if (a < 0) die("fork");
+    if (a == 0) {
+        close(fds[0]);
+        dup2(fds[1], 1);
+        close(fds[1]);
+        execv(first[0], (char *const *)first);
+        _exit(127);
+    }
+    pid_t b = fork();
+    if (b < 0) die("fork");
+    if (b == 0) {
+        close(fds[1]);
+        dup2(fds[0], 0);
+        close(fds[0]);
+        execv(second[0], (char *const *)second);
+        _exit(127);
+    }
+    close(fds[0]);
+    close(fds[1]);
+    int status;
+    while (waitpid(a, &status, 0) < 0)
+        if (errno != EINTR) die("waitpid");
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        exit(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
+    while (waitpid(b, &status, 0) < 0)
+        if (errno != EINTR) die("waitpid");
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        exit(WIFEXITED(status) ? WEXITSTATUS(status) : 1);
+}
+
 static void nap(unsigned seconds) {
     struct timespec ts = { .tv_sec = seconds, .tv_nsec = 0 };
     nanosleep(&ts, NULL);
@@ -104,9 +139,21 @@ static void nap(unsigned seconds) {
 // ---------------------------------------------------------------------------
 // control-plane bootstrap
 // ---------------------------------------------------------------------------
-static int cmd_init(void) {
+// A valid but different role skips the command. An unreadable or unknown role
+// is a provisioning error: skipping it would silently leave a node unjoined.
+static int role_is(const char *expected) {
     char role[128] = {0};
-    if (read_credential("role", role, sizeof(role)) < 0 || strcmp(role, "control-plane") != 0) {
+    if (read_credential("role", role, sizeof(role)) < 0)
+        die("missing role credential");
+    if (!strcmp(role, expected))
+        return 1;
+    if (strcmp(role, "control-plane") && strcmp(role, "worker"))
+        die("invalid role credential");
+    return 0;
+}
+
+static int cmd_init(void) {
+    if (!role_is("control-plane")) {
         fprintf(stderr, "mjolnir-helper: role is not control-plane; nothing to do\n");
         return 0;
     }
@@ -129,8 +176,8 @@ static int cmd_init(void) {
 // worker join
 // ---------------------------------------------------------------------------
 static int cmd_join(void) {
-    char role[128] = {0}, token[256] = {0}, hash[256] = {0}, endpoint[256] = {0};
-    if (read_credential("role", role, sizeof(role)) < 0 || strcmp(role, "worker") != 0) {
+    char token[256] = {0}, hash[256] = {0}, endpoint[256] = {0};
+    if (!role_is("worker")) {
         fprintf(stderr, "mjolnir-helper: role is not worker; nothing to do\n");
         return 0;
     }
@@ -484,10 +531,66 @@ static int cmd_wait_api(void) {
 // ---------------------------------------------------------------------------
 // apply the pinned CNI / KubeStellar manifest set
 // ---------------------------------------------------------------------------
+// Create from the credential and pipe a dry-run manifest into apply: rerunning
+// converges instead of failing on an existing Secret, with no value on disk.
+static void ensure_secret(const char *kubeconfig, const char *name,
+                          const char *namespace, const char *key,
+                          const char *value) {
+    char nsarg[256], literal[1024];
+    snprintf(nsarg, sizeof(nsarg), "--namespace=%s", namespace);
+    snprintf(literal, sizeof(literal), "--from-literal=%s=%s", key, value);
+    const char *create[] = {
+        "/usr/bin/kubectl", "--kubeconfig", kubeconfig,
+        "create", "secret", "generic", name, nsarg, literal,
+        "--dry-run=client", "-o", "yaml", NULL
+    };
+    const char *apply[] = {
+        "/usr/bin/kubectl", "--kubeconfig", kubeconfig,
+        "apply", "-f", "-", NULL
+    };
+    run_pipeline(create, apply);
+}
+
 static int cmd_apply(void) {
     if (cmd_wait_api() != 0)
         return 1;
     const char *kubeconfig = ADMIN_CONF;
+    const struct {
+        const char *credential;
+        const char *namespace;
+        const char *name;
+        const char *key;
+        char value[512];
+    } secrets[] = {
+        { "postgres-password", "kubeflex-system", "postgres-postgresql",
+          "postgres-password" },
+        { "console-jwt-secret", "kubestellar-console", "kubestellar-console-jwt",
+          "jwt-secret" },
+        { "console-bootstrap-token", "kubestellar-console",
+          "kubestellar-console-bootstrap", "bootstrap-token" },
+    };
+    for (size_t i = 0; i < sizeof(secrets) / sizeof(secrets[0]); i++) {
+        if (read_credential(secrets[i].credential, secrets[i].value,
+                            sizeof(secrets[i].value)) < 0)
+            die("missing console provisioning credential");
+    }
+    // Secrets cannot be created before their namespaces exist.
+    const char *namespace_files[] = {
+        MANIFEST_DIR "/kubestellar/01-namespace.yaml",
+        MANIFEST_DIR "/kubestellar/30-console-namespace.yaml"
+    };
+    for (size_t i = 0; i < sizeof(namespace_files) / sizeof(namespace_files[0]); i++) {
+        const char *argv[] = {
+            "/usr/bin/kubectl", "--kubeconfig", kubeconfig,
+            "apply", "--server-side", "--force-conflicts",
+            "-f", namespace_files[i], NULL
+        };
+        run(argv);
+    }
+    for (size_t i = 0; i < sizeof(secrets) / sizeof(secrets[0]); i++) {
+        ensure_secret(kubeconfig, secrets[i].name, secrets[i].namespace,
+                      secrets[i].key, secrets[i].value);
+    }
     const char *dirs[] = {
         MANIFEST_DIR "/crds",
         MANIFEST_DIR "/kured",

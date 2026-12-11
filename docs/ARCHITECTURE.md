@@ -5,7 +5,10 @@
 Mjolnir is a **bootc OCI server image** built from freedesktop-sdk with
 BuildStream 2. It is deliberately narrower than a general-purpose distribution:
 
-- one base image, composed from FSDK components, no other distro binaries;
+- one base image per build, composed from FSDK components, no other distro
+  binaries;
+- a `variant` BuildStream option (currently only `server`) that sets the image
+  identity in os-release and OCI labels; no other image variant is built;
 - no k0s — Kubernetes is upstream kubeadm, kubelet, containerd, runc and CNI;
 - a multi-node homelab cluster (one control plane, N workers, bootstrap-token join);
 - WiFi **client** only;
@@ -44,6 +47,11 @@ containers.bootc=1
 ostree.bootable=1
 CONTAINER=oci
 ```
+
+The `variant` option (default `server`) selects the os-release `VARIANT_ID` and
+OCI title for that build. Only `server` is implemented; the debug and
+unknown-key UKIs below are signing fixtures over the same rootfs, not extra
+image variants or deployments.
 
 ## 3. Boot and provisioning flow
 
@@ -208,11 +216,13 @@ bst build oci/mjolnir.bst
   → GHCR push (:testing from the testing branch; :stable on promotion)
 ```
 
-The BuildStream cache is snapshotted to `ghcr.io/<owner>/mjolnir-cache-v2` as
-chunked OCI parts between CI runs (`scripts/bst-cache-oci.sh`) so a run that
-changes one element does not rebuild the whole FSDK graph. Cache failures are
-non-fatal; the public read-only FSDK caches remain the primary source. The
-older single-blob `mjolnir-cache` package is retired.
+The BuildStream cache is snapshotted to the GHCR package
+`ghcr.io/<owner>/mjolnir-cache-v2` as chunked OCI parts between CI runs
+(`scripts/bst-cache-oci.sh`) so a run that changes one element does not rebuild
+the whole FSDK graph. The cache key hashes `project.conf`, `include/**`,
+`elements/**` and `src/**`, and only a successful build writes that key's tag.
+Cache failures are non-fatal; the public read-only FSDK caches remain the
+primary source. The older single-blob `mjolnir-cache` package is retired.
 
 Only the artifact-level `projectbluefin/actions` are reusable here: `scan-image`,
 `sign-and-publish`, `create-manifest`, `create-release`, `ghcr-cleanup`,
@@ -228,9 +238,13 @@ dnf/Containerfile-specific ones (`setup-runner` with dnf, `dnf-cache`,
   the disk under OVMF and checks the signed cmdline, `bootc status`, failed
   units and image provenance. Real-hardware Secure Boot key enrollment and
   `bootc upgrade` of a sealed deployment still need operator validation.
-- `quality.yml` (reproducibility, BST-native SBOM) has not yet gone green. The
-  golden image diff now runs in `build.yml` on pushes to `testing` instead of
-  on PRs.
+- `quality.yml` runs reproducibility and BST-native SBOM only on the weekly
+  schedule or manual dispatch; it is not a PR gate. `just repro` deletes the
+  final element plus `uki/boot-keys.bst`, `uki/mjolnir-uki.bst` and
+  `oci/rootfs.bst` before each build and signs both with one fixed dev key set,
+  so it compares cold builds of the OCI layout and the artifact CAS digest. The
+  PR gate is `build.yml`'s image check, which also emits the golden image diff
+  on pushes to `testing`.
 - `TPM2_Quote` emission lives in the compiled `mjolnir-fleet` helper. The AK is
   provisioned off-node into TPM persistent handle `0x81000002`, and its public
   key arrives as the `mjolnir.ak-public.pem` credential. The helper signs the
@@ -248,9 +262,11 @@ dnf/Containerfile-specific ones (`setup-runner` with dnf, `dnf-cache`,
   it via `--known-gap VXLAN`, and a boot test must confirm module availability
   before the image is treated as usable. See `docs/BUILD.md`.
 - The x86_64 image builds and lints cleanly. An aarch64 image has never been
-  built. CI checks the committed arm64 varlink pin, the availability of every
-  arm64 source URL, and the aarch64 element graph, but does not compile or
-  produce an aarch64 image: the pinned `bst2` image cannot cross-compile.
+  built: the `arch` option is wired through `bst-build`, `build` and `export`,
+  so `just build arch=aarch64` is expressible, but the pinned `bst2` image
+  cannot cross-compile. CI checks the committed arm64 varlink pin, the
+  availability of every arm64 source URL, and the aarch64 element graph. A
+  native aarch64 runner would be required to compile, export and boot it.
 - Secure Boot key **enrollment** on real hardware is a manual, out-of-band step.
   The image ships a signed UKI plus a signed systemd-boot and `bootctl` accepts
   the DB key from `loader/keys/auto/` in setup mode; see `docs/SECURITY.md`.

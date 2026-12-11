@@ -47,7 +47,7 @@ trap 'rm -rf "$work"' EXIT
 # Idempotent rotation: drop any existing AK at the fixed handle first.
 tpm2_evictcontrol -C o -c "$handle" 2>/dev/null || true
 tpm2_createprimary -C o -c "$work/primary.ctx"
-tpm2_createak -C primary.ctx -c "$work/ak.ctx" -u "$work/ak-public.pem" \
+tpm2_createak -C "$work/primary.ctx" -c "$work/ak.ctx" -u "$work/ak-public.pem" \
   -n "$work/ak.name" -G rsa -g sha256 -s rsassa -f pem
 tpm2_evictcontrol -C o -c "$work/ak.ctx" "$handle"
 

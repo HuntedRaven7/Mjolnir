@@ -63,7 +63,10 @@ spec:
                     # Set by the verifier (scripts/verify-attestation.py),
                     # never by the node itself.
                     verified: { type: boolean }
+                    # Verifier's UTC verdict time; the console flags older verdicts as STALE.
+                    verifiedAt: { type: string, format: date-time }
                     reason: { type: string }
+
                     nonce: { type: string }
                     timestamp: { type: string, format: date-time }
                     bootId: { type: string }

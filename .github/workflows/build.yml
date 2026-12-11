@@ -96,8 +96,8 @@ jobs:
       - name: Restore BuildStream cache
         continue-on-error: true
         env:
+          BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/**', 'elements/**', 'src/**') }}
           BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache-v2
-          BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/versions.yml', 'elements/freedesktop-sdk.bst') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: just cache-pull
@@ -127,12 +127,6 @@ jobs:
             cat "$log"
           done
 
-      - name: Image content checks
-        run: just test
-
-      - name: bootc lint
-        run: just lint
-
       # Rechunk the image into update-friendly OCI layers using the shared
       # action. The BuildStream/FSDK image has no RPM database, so we use the
       # buildah path (no fakecap xattr manifest) and skip
@@ -148,6 +142,13 @@ jobs:
           source-image: localhost/mjolnir:latest
           max-layers: "128"
           source-date-epoch: auto
+
+      # Gate the rechunked image: that is the exact artifact pushed below.
+      - name: Image content checks
+        run: just test
+
+      - name: bootc lint
+        run: just lint
 
       # Generate the unlock fixtures from this build's own signing artifacts.
       # The PCR signing key and the measured kernel/initrd/cmdline are
@@ -284,6 +285,11 @@ jobs:
           path: image-diff.md
           retention-days: 90
 
+      # Fail the budget before the push: a rejected image would otherwise be
+      # left unsigned at :testing and :latest.
+      - name: Image size/layer budget
+        run: python3 tests/test_image_budget.py
+
       - name: Push image
         if: github.event_name != 'pull_request'
         id: push
@@ -313,9 +319,6 @@ jobs:
           name: mjolnir-digest
           path: /tmp/mjolnir-digest.txt
           retention-days: 90
-
-      - name: Image size/layer budget
-        run: python3 tests/test_image_budget.py
 
       - name: Sign and attest
         if: github.event_name != 'pull_request'
@@ -378,8 +381,8 @@ jobs:
         if: always() && github.event_name != 'pull_request'
         continue-on-error: true
         env:
+          BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/**', 'elements/**', 'src/**') }}
           BST_CACHE_REF: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir-cache-v2
-          BST_CACHE_KEY: bst-${{ runner.os }}-${{ hashFiles('project.conf', 'include/versions.yml', 'elements/freedesktop-sdk.bst') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
         run: |

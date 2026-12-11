@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FLEET_SCRIPT = ROOT / "scripts" / "verify-fleet-attestation.py"
 VERIFIER = ROOT / "scripts" / "verify-attestation.py"
 FLEET_C = ROOT / "plugins" / "console" / "src" / "fleet.c"
+CARD = ROOT / "plugins" / "console" / "src" / "card.tsx"
+CARD_JSON = ROOT / "plugins" / "console" / "card.json"
 
 ANNOTATION = "mjolnir.kubestellar.io/attestation"
 
@@ -95,6 +97,7 @@ def make_kubectl(directory: Path) -> Path:
     kubectl = directory / "kubectl"
     kubectl.write_text(r'''#!/bin/sh
 for arg in "$@"; do printf '%s\n' "$arg" >> "$FAKE_KUBECTL_LOG"; done
+if [ "$1" = "-n" ]; then shift 2; fi
 case "$1" in
   get) cat "$FAKE_NODE_LIST" ;;
   patch) exit 0 ;;
@@ -105,13 +108,38 @@ esac
     return kubectl
 
 
-def run_case(directory: Path, kubectl: Path, inventory: Path, report_obj: dict | None
-             ) -> tuple[int, dict | None, str]:
+def patch_from_log(path: Path) -> dict | None:
+    lines = path.read_text().splitlines()
+    if "-p" not in lines:
+        return None
+    try:
+        return json.loads(lines[lines.index("-p") + 1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+
+
+def check_verified_at(att: dict, label: str, errors: list[str]) -> None:
+    """Check the UTC-seconds stamp published with a verification verdict."""
+    verified_at = att.get("verifiedAt")
+    if not isinstance(verified_at, str) or not verified_at.endswith("Z"):
+        errors.append(f"{label}: verifiedAt is not a UTC timestamp: {verified_at}")
+        return
+    try:
+        when = datetime.fromisoformat(verified_at.replace("Z", "+00:00"))
+    except ValueError:
+        errors.append(f"{label}: invalid verifiedAt: {verified_at}")
+        return
+    if abs((datetime.now(timezone.utc) - when).total_seconds()) > 60:
+        errors.append(f"{label}: verifiedAt is not recent: {verified_at}")
+
+
+def run_case(directory: Path, kubectl: Path, inventory: Path, report_obj: dict | None,
+             name: str = "node-a") -> tuple[int, dict | None, str]:
     log = directory / "kubectl.log"
     nodes = directory / "nodes.json"
     log.write_text("")
-    item: dict = {"metadata": {"name": "node-a"},
-                  "spec": {"varlinkEndpoint": "https://node-a:1031"}}
+    item: dict = {"metadata": {"name": name},
+                  "spec": {"varlinkEndpoint": f"https://{name}:1031"}}
     if report_obj is not None:
         item["metadata"]["annotations"] = {ANNOTATION: json.dumps(report_obj)}
     nodes.write_text(json.dumps({"items": [item]}))
@@ -124,14 +152,28 @@ def run_case(directory: Path, kubectl: Path, inventory: Path, report_obj: dict |
          "--verifier", str(VERIFIER)],
         capture_output=True, text=True, env=env,
     )
-    lines = log.read_text().splitlines()
-    patch = None
-    if "-p" in lines:
-        try:
-            patch = json.loads(lines[lines.index("-p") + 1])
-        except (IndexError, json.JSONDecodeError):
-            patch = None
-    return proc.returncode, patch, proc.stdout + proc.stderr
+    return proc.returncode, patch_from_log(log), proc.stdout + proc.stderr
+
+
+def run_cli(directory: Path, kubectl: Path, inventory: Path, report_obj: dict
+            ) -> tuple[int, dict | None, str]:
+    """Run the standalone verifier's --patch-node path with a fake kubectl."""
+    path = directory / "cli-report.json"
+    path.write_text(json.dumps(report_obj))
+    log = directory / "cli-kubectl.log"
+    log.write_text("")
+    env = {**os.environ, "FAKE_KUBECTL_LOG": str(log)}
+    proc = subprocess.run(
+        [sys.executable, str(VERIFIER), "--report", str(path),
+         "--expect-composefs", PINS["EXPECT_COMPOSEFS"],
+         "--expect-uki-pe", PINS["EXPECT_UKI_PE"],
+         "--expect-image-digest", PINS["EXPECT_IMAGE_DIGEST"],
+         "--expect-pcr11", PINS["EXPECT_PCR11"],
+         "--ak-inventory", str(inventory / "node-a.pem"),
+         "--patch-node", "node-a", "--kubectl", str(kubectl)],
+        capture_output=True, text=True, env=env,
+    )
+    return proc.returncode, patch_from_log(log), proc.stdout + proc.stderr
 
 
 def upgrade_contract(errors: list[str]) -> None:
@@ -162,14 +204,26 @@ def main() -> int:
         directory = Path(tmp)
         fresh = stamp()
         quote = sign_quote(directory, attestation(fresh.encode()))
+        other = sign_quote(directory, attestation(fresh.encode()))
         inventory = directory / "inventory"
         inventory.mkdir()
-        (inventory / "node.pem").write_text(quote["akPublicKeyPem"])
+        (inventory / "node-a.pem").write_text(quote["akPublicKeyPem"])
+        (inventory / "node-b.pem").write_text(other["akPublicKeyPem"])
         kubectl = make_kubectl(directory)
 
         earlier = stamp(timedelta(seconds=-30))
         stale_ts = stamp(timedelta(hours=-1))
+        future_ts = stamp(timedelta(seconds=60))
         valid = report(quote, fresh.encode(), fresh)
+        cross_node = report(other, fresh.encode(), fresh)
+        future = report(quote, future_ts.encode(), future_ts)
+        accumulated = report(quote, fresh.encode(), fresh)
+        accumulated.pop("eventLogHashSha256")
+        bad_sig = bytearray(base64.b64decode(quote["signatureBase64"]))
+        bad_sig[0] ^= 1
+        accumulated["quote"] = {**quote,
+                                "signatureBase64": base64.b64encode(bad_sig).decode()}
+        accumulated["pcrValues"] = {**PCRS, "11": "f" * 64}
         cases = (
             ("valid node", valid, 0, True, None),
             ("replayed quote with a fresh timestamp",
@@ -178,6 +232,10 @@ def main() -> int:
              report(quote, fresh.encode(), earlier), 1, False, "does not bind"),
             ("stale timestamp",
              report(quote, stale_ts.encode(), stale_ts), 1, False, "timestamp"),
+            ("future-dated timestamp", future, 1, False, "future-dated"),
+            ("AK pinned for another node", cross_node, 1, False, "AK is not pinned"),
+            ("quote findings accumulate", accumulated, 1, False,
+             ("eventLogHashSha256", "signature did not verify", "PCR digest")),
             ("no published report", None, 1, False, "no report"),
         )
         for label, report_obj, expected_rc, expected_verified, needle in cases:
@@ -194,8 +252,35 @@ def main() -> int:
                     errors.append(f"{label}: patched nonce differs from the report")
                 if att.get("reason"):
                     errors.append(f"{label}: verified node has a reason: {att['reason']}")
-            elif needle and needle not in att.get("reason", ""):
-                errors.append(f"{label}: reason lacks {needle!r}: {att.get('reason')}")
+                check_verified_at(att, label, errors)
+            elif needle:
+                reason = att.get("reason", "")
+                for text in ((needle,) if isinstance(needle, str) else needle):
+                    if text not in reason:
+                        errors.append(f"{label}: reason lacks {text!r}: {reason}")
+
+        card = CARD.read_text()
+        if "verifiedAt" not in card or "STALE" not in card or "600000" not in card:
+            errors.append("card does not render STALE for a ten-minute-old verdict")
+        shipped = json.loads(CARD_JSON.read_text()).get("sourceCode", "")
+        if "verifiedAt" not in shipped or "STALE" not in shipped or "600000" not in shipped:
+            errors.append("shipped card.json does not render STALE for a ten-minute-old verdict")
+
+        cli_rc, cli_patch, cli_output = run_cli(directory, kubectl, inventory, accumulated)
+        cli_att = ((cli_patch or {}).get("status") or {}).get("attestation") or {}
+        if cli_rc != 1 or cli_att.get("verified") is not False:
+            errors.append(f"standalone CLI did not reject the report: rc={cli_rc} {cli_output}")
+        reason = cli_att.get("reason", "")
+        for text in ("eventLogHashSha256", "signature did not verify", "PCR digest"):
+            if text not in reason:
+                errors.append(f"standalone CLI patch lacks {text!r}: {reason}")
+
+        ok_rc, ok_patch, ok_output = run_cli(directory, kubectl, inventory, valid)
+        ok_att = ((ok_patch or {}).get("status") or {}).get("attestation") or {}
+        if ok_rc != 0 or ok_att.get("verified") is not True:
+            errors.append(f"standalone CLI did not accept a valid report: rc={ok_rc} {ok_output}")
+        else:
+            check_verified_at(ok_att, "standalone CLI patch", errors)
 
     upgrade_contract(errors)
     if errors:
