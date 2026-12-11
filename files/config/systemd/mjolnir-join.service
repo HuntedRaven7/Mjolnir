@@ -10,6 +10,10 @@ Type=oneshot
 RemainAfterExit=yes
 Restart=on-failure
 RestartSec=10s
+ImportCredential=role
+ImportCredential=join-token
+ImportCredential=ca-cert-hash
+ImportCredential=control-plane-endpoint
 ExecStart=/usr/bin/mjolnir-helper join
 
 [Install]

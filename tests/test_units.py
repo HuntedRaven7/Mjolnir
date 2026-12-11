@@ -147,6 +147,16 @@ def check_lifecycle() -> list[str]:
                    "ExecStart=/usr/bin/mjolnir-helper wifi")
     if wifi.index("network-config") > wifi.index("mjolnir-helper wifi"):
         errors.append("mjolnir-wifi.service: network-config must run before WiFi")
+    # Gram stages these as system credentials on the ESP; without imports the
+    # helper sees no CREDENTIALS_DIRECTORY entries and skips provisioning.
+    for unit, credentials in (
+        ("mjolnir-join.service",
+         ("role", "join-token", "ca-cert-hash", "control-plane-endpoint")),
+        ("mjolnir-init.service", ("role",)),
+        ("mjolnir-wifi.service", ("wifi-ssid", "wifi-psk")),
+    ):
+        require(f"files/config/systemd/{unit}",
+                *(f"ImportCredential={credential}" for credential in credentials))
     updates = require("docs/UPDATES.md", "mjolnir.auto-upgrade",
                       "mjolnir-auto-upgrade.service")
     if "systemctl enable --now mjolnir-upgrade.timer" in updates:

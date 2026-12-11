@@ -7,6 +7,8 @@ ConditionPathExists=/usr/bin/nmcli
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ImportCredential=wifi-ssid
+ImportCredential=wifi-psk
 ExecStart=/usr/bin/mjolnir-helper network-config
 ExecStart=/usr/bin/mjolnir-helper wifi
 
