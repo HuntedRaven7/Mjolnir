@@ -74,7 +74,7 @@ jobs:
 
       # projectbluefin/actions: runner and artifact-level helpers. The
       # dnf/Containerfile-specific actions are intentionally not used.
-      - uses: projectbluefin/actions/bootc-build/setup-runner@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
+      - uses: projectbluefin/actions/bootc-build/setup-runner@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1
         with:
           storage-backend: btrfs
           native-overlay: "true"
@@ -144,7 +144,7 @@ jobs:
       # so the boot harness has to install the same rechunked image that is
       # published below.
       - name: Rechunk image with chunkah
-        uses: projectbluefin/actions/bootc-build/chunka@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
+        uses: projectbluefin/actions/bootc-build/chunka@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1
         with:
           source-image: localhost/mjolnir:latest
           max-layers: "128"
@@ -210,7 +210,7 @@ jobs:
         run: sudo podman save --format docker-archive -o /tmp/scan-image.tar localhost/mjolnir:latest
 
       - name: Scan image
-        uses: projectbluefin/actions/bootc-build/scan-image@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
+        uses: projectbluefin/actions/bootc-build/scan-image@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1
         with:
           input: /tmp/scan-image.tar
           severity-threshold: CRITICAL
@@ -318,7 +318,7 @@ jobs:
 
       - name: Sign and attest
         if: github.event_name != 'pull_request'
-        uses: projectbluefin/actions/bootc-build/sign-and-publish@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
+        uses: projectbluefin/actions/bootc-build/sign-and-publish@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1
         with:
           image: ghcr.io/${{ env.IMAGE_OWNER }}/mjolnir
           digest: ${{ steps.push.outputs.digest }}
@@ -360,7 +360,7 @@ jobs:
 
       - name: Prune old images
         if: github.event_name != 'pull_request'
-        uses: projectbluefin/actions/bootc-build/ghcr-cleanup@4afe8cee0732b44a6dbde7cb8effecf1f09387d4 # v1
+        uses: projectbluefin/actions/bootc-build/ghcr-cleanup@996f0e14d3a74b4b6bc91db7f0c285daf9903a8e # v1
         with:
           # This action forwards `packages`, not `image-name`. Without it the
           # underlying cleanup action falls back to github.repository.name
