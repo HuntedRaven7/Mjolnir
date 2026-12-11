@@ -10,6 +10,7 @@ Type=oneshot
 RemainAfterExit=yes
 Restart=on-failure
 RestartSec=10s
+ImportCredential=role
 ExecStart=/usr/bin/mjolnir-helper init
 
 [Install]
