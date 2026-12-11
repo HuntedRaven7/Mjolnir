@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ def patch_node(kubectl: str, name: str, report: dict[str, Any], verified: bool,
                reasons: list[str]) -> None:
     attestation = {field: report[field] for field in EVIDENCE if field in report}
     attestation["verified"] = verified
+    attestation["verifiedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     attestation["reason"] = "; ".join(reasons)
     patch = {"status": {"attestation": attestation}}
     subprocess.run([
@@ -52,7 +54,7 @@ def patch_node(kubectl: str, name: str, report: dict[str, Any], verified: bool,
     ], check=True)
 
 
-def verify_node(node: dict[str, Any], args: argparse.Namespace,
+def verify_node(node: dict[str, Any], name: str, args: argparse.Namespace,
                 pins: dict[str, str]) -> tuple[dict[str, Any], bool, list[str]]:
     annotations = (node.get("metadata") or {}).get("annotations") or {}
     raw = annotations.get(ANNOTATION)
@@ -75,7 +77,7 @@ def verify_node(node: dict[str, Any], args: argparse.Namespace,
             "--expect-uki-pe", pins["EXPECT_UKI_PE"],
             "--expect-image-digest", pins["EXPECT_IMAGE_DIGEST"],
             "--expect-pcr11", pins["EXPECT_PCR11"],
-            "--ak-inventory", pins["MJOLNIR_AK_INVENTORY"],
+            "--ak-inventory", str(Path(pins["MJOLNIR_AK_INVENTORY"]) / f"{name}.pem"),
             "--max-age", str(args.max_age),
         ]
         result = subprocess.run(cmd, capture_output=True, text=True)
@@ -128,7 +130,8 @@ def main() -> int:
         if not isinstance(name, str) or not name:
             failures.append("unnamed MjolnirNode")
             continue
-        report, verified, reasons = verify_node(node, args, pins)
+        report, verified, reasons = verify_node(node, name, args, pins)
+
         try:
             patch_node(args.kubectl, name, report, verified, reasons)
         except (OSError, subprocess.CalledProcessError) as exc:

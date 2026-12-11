@@ -66,6 +66,7 @@ function MjolnirFleetCard() {
               const s = item.status || {}
               const w = s.wifi || {}
               const a = s.attestation || {}
+              const stale = a.verified === true && (!a.verifiedAt || (Date.now() - Date.parse(a.verifiedAt)) > 600000)
               return (
                 <tr key={item.name || idx} className="border-b border-border/50">
                   <td className="p-1 font-mono">{item.name}</td>
@@ -76,7 +77,8 @@ function MjolnirFleetCard() {
                   <td className="p-1">{w.ssid ? (w.ssid + ' / ' + (w.state || '-') + ' / ' + (w.signal || '-')) : 'none'}</td>
                   <td className="p-1 font-mono text-2xs">{(item.spec && item.spec.varlinkEndpoint) || '-'}</td>
                   <td className="p-1 text-2xs" title={a.reason || ''}>
-                    <span className={a.verified === true ? 'text-green-400' : a.verified === false ? 'text-red-400' : 'text-muted-foreground'}>{a.verified === true ? 'PASS' : a.verified === false ? 'FAIL' : 'PENDING'}</span>
+                    <span className={stale ? 'text-amber-400' : a.verified === true ? 'text-green-400' : a.verified === false ? 'text-red-400' : 'text-muted-foreground'}>{stale ? 'STALE' : a.verified === true ? 'PASS' : a.verified === false ? 'FAIL' : 'PENDING'}</span>
+
                     {a.reason ? <div className="max-w-[12rem] truncate text-red-400">{a.reason}</div> : null}
                   </td>
                   <td className="p-1 text-2xs">{s.lastCheck || '-'}</td>
