@@ -25,6 +25,9 @@ config:
           -e 's/${HOMELAB_DOMAIN}/%{homelab-domain}/g' \
           "${root}/usr/share/mjolnir/manifests/${manifest}"
     done
+    sed -i -e 's/${HOMELAB_STORAGE_NODE}/%{homelab-storage-node}/g' \
+        "${root}/usr/share/mjolnir/manifests/kubestellar/00-local-storage.yaml"
+
     if grep -rn '\${HOMELAB_' "${root}/usr/share/mjolnir/manifests"; then
       echo "ERROR: unsubstituted homelab placeholder in manifests" >&2
       exit 1

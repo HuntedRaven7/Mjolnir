@@ -16,10 +16,29 @@ import sys
 from pathlib import Path
 
 PSK = re.compile(r"^[0-9a-fA-F]{64}$")
-CA_HASH = re.compile(r"^sha256:[0-9a-fA-F]{32,}$")
-ENDPOINT = re.compile(r"^[^:\s]+:\d{1,5}$")
+JOIN_TOKEN = re.compile(r"^[a-z0-9]{6}\.[a-z0-9]{16}$")
+CA_HASH = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
+ENDPOINT = re.compile(r"^[^:\s]+:(\d{1,5})$")
 JOURNAL_SOCKET = re.compile(r"^\S{1,255}$")
 IMAGE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+# Only these names are safe to remove on regeneration. Sealed reset
+# credentials, attestation files and other operator-supplied credentials are
+# left alone. mjolnir.image-digest is shared with provision-ak.sh: a supplied
+# value overwrites it, otherwise the operator's value stays in place.
+OWNED = frozenset({
+    "role", "join-token", "ca-cert-hash", "control-plane-endpoint",
+    "wifi-ssid", "wifi-psk", "journal.forward_to_socket",
+    "mjolnir.network-config", "mjolnir.auto-upgrade", "registry-user",
+    "registry-token", "etcd-snapshot-url", "etcd-snapshot-token",
+    "varlink-httpd.tls.trust", "postgres-password", "console-jwt-secret",
+    "console-bootstrap-token",
+})
+
+
+def valid_endpoint(value: str) -> bool:
+    match = ENDPOINT.fullmatch(value)
+    return match is not None and 1 <= int(match.group(1)) <= 65535
 
 
 def write_secret(directory: Path, name: str, value: str) -> None:
@@ -87,6 +106,9 @@ def main() -> int:
     ap.add_argument("--snapshot-token", help="bearer token for the snapshot destination")
     ap.add_argument("--image-digest",
                     help="attested image digest (sha256:<64 hex>) from the signed release manifest")
+    ap.add_argument("--postgres-password", help="KubeFlex postgres password")
+    ap.add_argument("--console-jwt-secret", help="KubeStellar console JWT secret")
+    ap.add_argument("--console-bootstrap-token", help="KubeStellar console bootstrap token")
     ap.add_argument("--network-config", type=Path,
                     help="file with DHCP=yes or ADDRESS/GATEWAY/DNS lines")
     ap.add_argument("--auto-upgrade", choices=("true", "false"),
@@ -96,14 +118,25 @@ def main() -> int:
     errors: list[str] = []
     if args.role == "worker":
         for label, value, pattern in (
-            ("--join-token", args.join_token, None),
+            ("--join-token", args.join_token, JOIN_TOKEN),
             ("--ca-cert-hash", args.ca_cert_hash, CA_HASH),
-            ("--endpoint", args.endpoint, ENDPOINT),
         ):
             if not value:
                 errors.append(f"{label} is required for role worker")
-            elif pattern and not pattern.fullmatch(value):
+            elif not pattern.fullmatch(value):
                 errors.append(f"{label} has an invalid format")
+        if not args.endpoint:
+            errors.append("--endpoint is required for role worker")
+        elif not valid_endpoint(args.endpoint):
+            errors.append("--endpoint must be host:port with port 1-65535")
+    elif args.role == "control-plane":
+        for label, value in (
+            ("--postgres-password", args.postgres_password),
+            ("--console-jwt-secret", args.console_jwt_secret),
+            ("--console-bootstrap-token", args.console_bootstrap_token),
+        ):
+            if not value:
+                errors.append(f"{label} is required for role control-plane")
     if bool(args.wifi_ssid) != bool(args.wifi_psk):
         errors.append("--wifi-ssid and --wifi-psk must be given together")
     if args.wifi_psk and not PSK.fullmatch(args.wifi_psk):
@@ -140,7 +173,7 @@ def main() -> int:
 
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
     for entry in args.out.iterdir():
-        if entry.is_file():
+        if entry.is_file() and entry.name in OWNED:
             entry.unlink()
     args.out.chmod(0o700)
 
@@ -158,6 +191,9 @@ def main() -> int:
     write_secret(args.out, "etcd-snapshot-url", args.snapshot_url)
     write_secret(args.out, "etcd-snapshot-token", args.snapshot_token)
     write_secret(args.out, "mjolnir.image-digest", args.image_digest)
+    write_secret(args.out, "postgres-password", args.postgres_password)
+    write_secret(args.out, "console-jwt-secret", args.console_jwt_secret)
+    write_secret(args.out, "console-bootstrap-token", args.console_bootstrap_token)
     if args.tls_ca:
         (args.out / "varlink-httpd.tls.trust").write_bytes(args.tls_ca.read_bytes())
         (args.out / "varlink-httpd.tls.trust").chmod(stat.S_IRUSR)

@@ -57,6 +57,8 @@ variables:
   homelab-console-sign-in: "false"
   homelab-console-allowed-logins: ""
   homelab-console-admin-logins: ""
+  # Default host name for the storage node role.
+  homelab-storage-node: "mjolnir"
 
   # -------------------------------------------------------------------------
   # kured (coordinated Kubernetes reboots)
