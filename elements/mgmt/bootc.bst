@@ -6,7 +6,7 @@ sources:
 - kind: git_repo
   url: github:bootc-dev/bootc.git
   track: v*
-  ref: v1.17.5-0-gddac66f78d36769b568cd46fd3fc90c0489508a9
+  ref: v1.17.6-0-gb3bf6d2d29a7cd3bd1f9617b469350cc18015630
 # Let the sealed-UKI build element override the composefs temp dir via TMPDIR;
 # BST sandboxes have a read-only root and only /tmp is writable.
 - kind: patch
