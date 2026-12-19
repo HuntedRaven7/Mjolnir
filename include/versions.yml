@@ -27,7 +27,7 @@ variables:
   containerd-amd64-sha256: "6dd3ba14eaf09019fc38e75a37943f1465d042044587919e3423214775c46f3c"
   containerd-arm64-sha256: "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
 
-  runc-version: "1.6.0"
+  runc-version: "1.6.1"
   runc-amd64-sha256: "84da88622bbfa6dcccf52262ef52e81847ff5831190be71fdc7db1358bd199a4"
   runc-arm64-sha256: "604f08e0fabd63a58853210cee48f1edd16aa79bbef15a1a7d8f07f9f4fe2f72"
 
