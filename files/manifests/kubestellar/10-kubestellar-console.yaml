@@ -310,6 +310,13 @@ spec:
         owner: kubestellar
         app.kubernetes.io/component: server
     spec:
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
       serviceAccountName: kubestellar-console
       automountServiceAccountToken: true
       securityContext:

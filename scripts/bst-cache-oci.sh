@@ -69,7 +69,9 @@ require_tools() {
 
 login() {
     if [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_ACTOR:-}" ]; then
-        printf '%s' "${GH_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin >/dev/null
+        # A failed login still allows an anonymous pull; the cache is optional.
+        printf '%s' "${GH_TOKEN}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin >/dev/null 2>&1 ||
+            echo "==> GHCR login failed; continuing anonymously" >&2
     fi
 }
 

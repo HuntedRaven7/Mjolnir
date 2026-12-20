@@ -9,12 +9,37 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ELEMENT="${ELEMENT:-oci/mjolnir.bst}"
 OUT=.repro
+KEYDIR=files/boot-keys
+KEYS=(DB.key DB.crt VENDOR.key VENDOR.crt PCR.key PCR.pub DEBUG.key DEBUG.crt \
+      UNKNOWN_PCR.key UNKNOWN_PCR.pub)
 mkdir -p "$OUT"
 
+have_keys() {
+  local f
+  for f in "${KEYS[@]}"; do
+    test -f "$KEYDIR/$f" || return 1
+  done
+}
+
+# Signing keys must be identical in both builds. Missing dev keys come from
+# the signing-only element's own output, then stay fixed for both builds.
+if ! have_keys; then
+  rm -rf "$OUT/bootstrap-keys"
+  just bst build uki/boot-keys.bst >/dev/null
+  just bst artifact checkout uki/boot-keys.bst \
+    --directory "/src/$OUT/bootstrap-keys" >/dev/null
+  mkdir -p "$KEYDIR"
+  cp -a "$OUT/bootstrap-keys"/*.key "$OUT/bootstrap-keys"/*.crt \
+        "$OUT/bootstrap-keys"/*.pub "$KEYDIR/"
+fi
+
 build_once() {
-  local n="$1"
+  local n="$1" element
   rm -rf "$OUT/oci-$n"
-  just bst artifact delete "$ELEMENT" >/dev/null 2>&1 || true
+  for element in "$ELEMENT" uki/boot-keys.bst uki/mjolnir-uki.bst oci/rootfs.bst; do
+    just bst artifact delete "$element" >/dev/null 2>&1 || true
+  done
+
   just bst build --ignore-project-artifact-remotes --artifact-remote invalid "$ELEMENT" >/dev/null
   just bst show --deps none --format '%{artifact-cas-digest}' "$ELEMENT" > "$OUT/cas-$n.txt"
   just bst artifact checkout "$ELEMENT" --directory "/src/$OUT/oci-$n" >/dev/null

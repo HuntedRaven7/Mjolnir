@@ -5,7 +5,9 @@ type: object
 properties:
   method: { type: string, enum: [tpm2, software, none] }
   verified: { type: boolean }
+  verifiedAt: { type: string, format: date-time }
   reason: { type: string }
+
   nonce: { type: string }
   timestamp: { type: string, format: date-time }
   bootId: { type: string }

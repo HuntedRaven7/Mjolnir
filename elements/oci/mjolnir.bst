@@ -39,10 +39,10 @@ config:
       config:
         Labels:
           'containers.bootc': '1'
-          'org.opencontainers.image.title': 'Mjolnir'
-          'org.opencontainers.image.description': 'FSDK-based hardened Kubernetes server'
+          'org.opencontainers.image.title': '%{image-name}'
+          'org.opencontainers.image.description': 'FSDK-based hardened Kubernetes %{variant-id}'
           'org.opencontainers.image.vendor': 'Mjolnir'
           'org.opencontainers.image.licenses': 'Apache-2.0'
       index-annotations:
-        'org.opencontainers.image.ref.name': 'ghcr.io/quinn/mjolnir:%{branch}'
+        'org.opencontainers.image.ref.name': '%{image-ref}'
     EOF

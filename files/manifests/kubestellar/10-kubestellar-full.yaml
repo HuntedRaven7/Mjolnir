@@ -511,6 +511,13 @@ spec:
                 operator: In
                 values:
                 - linux
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
       containers:
       - args:
         - --secure-listen-address=0.0.0.0:8443
@@ -598,6 +605,13 @@ spec:
     metadata:
       name: ks
     spec:
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
       containers:
       - name: ks
         image: quay.io/kubestellar/kubectl:1.30.14@sha256:c13255c3b70423ddacc3161ede590d3074dc33ad02bcb7871a53d50b498217fb

@@ -36,7 +36,22 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/mjolnir-attest/ak-inventory"
           printf '%s' "$FLEET_KUBECONFIG" > "$RUNNER_TEMP/mjolnir-attest/kubeconfig"
-          printf '%s\n' "$FLEET_AK_INVENTORY" > "$RUNNER_TEMP/mjolnir-attest/ak-inventory/node.pem"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          inventory = Path(os.environ["RUNNER_TEMP"]) / "mjolnir-attest" / "ak-inventory"
+          keys = json.loads(os.environ["FLEET_AK_INVENTORY"])
+          if not isinstance(keys, dict) or not keys:
+              raise SystemExit("FLEET_AK_INVENTORY must map node names to AK public keys")
+          for name, pem in keys.items():
+              if not isinstance(pem, str) or not re.fullmatch(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?", name):
+                  raise SystemExit(f"invalid AK inventory entry: {name!r}")
+              (inventory / f"{name}.pem").write_text(pem.rstrip() + "\n")
+          PY
+
 
       - name: Verify fleet attestation
         env:

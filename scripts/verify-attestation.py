@@ -129,8 +129,6 @@ def verify_quote(report: dict[str, Any], pcrs: dict[str, Any], reasons: list[str
         return
 
     check_ak_inventory(pem, args, reasons)
-    if reasons:
-        return
     try:
         att = base64.b64decode(att_b64, validate=True)
         sig = base64.b64decode(sig_b64, validate=True)
@@ -185,7 +183,10 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
             else:
                 max_age = getattr(args, "max_age", MAX_AGE)
                 now = getattr(args, "now", None) or datetime.now(timezone.utc)
-                if abs((now - issued).total_seconds()) > max_age:
+                age = (now - issued).total_seconds()
+                if age < 0:
+                    reasons.append("timestamp: future-dated report (clock skew)")
+                if age > max_age:
                     reasons.append(f"timestamp: outside the {max_age}s freshness window")
                 if expected is not None and expected != timestamp.encode("utf-8"):
                     reasons.append("nonce: does not bind the reported timestamp")
@@ -223,11 +224,14 @@ def verify(report: dict[str, Any], args: argparse.Namespace) -> list[str]:
     return reasons
 
 
-def patch_node(name: str, namespace: str, kubectl: str, verified: bool) -> None:
+def patch_node(name: str, namespace: str, kubectl: str, verified: bool,
+               reasons: list[str]) -> None:
     patch = {
         "status": {
             "attestation": {
                 "verified": verified,
+                "verifiedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "reason": "; ".join(reasons),
             }
         }
     }
@@ -280,7 +284,8 @@ def main() -> int:
     }
     print(json.dumps(result, sort_keys=True))
     if args.patch_node:
-        patch_node(args.patch_node, args.namespace, args.kubectl, verified)
+        patch_node(args.patch_node, args.namespace, args.kubectl, verified, reasons)
+
         print(f"patched {args.patch_node}: verified={verified}", file=sys.stderr)
     return 0 if verified else 1
 
