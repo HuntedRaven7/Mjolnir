@@ -9,6 +9,25 @@ Credentials are read by `mjolnir-helper` from
 `/run/credentials/@system/<name>` (system credentials) or from a unit's
 `$CREDENTIALS_DIRECTORY`. They never live in the image or in the repository.
 
+## Live ISO installer
+
+The optional UEFI live ISO installs a node headlessly from a flat JSON config.
+It consumes the credentials described here and stages operator-prepared
+companion credentials on the installed ESP for the first boot. See
+[docs/INSTALLER.md](INSTALLER.md) for the build and boot steps, credential
+precedence, disk safety and post-install verification; this document remains
+canonical for credential names, value formats and the generation workflow —
+it is not duplicated there.
+
+Companion `.cred` files are copied verbatim to `/loader/credentials/` on the
+installed ESP, and plaintext credentials are encrypted there with
+`systemd-creds encrypt` against the public key extracted from the installed
+signed UKI. The six first-boot names — `role`, `join-token`, `ca-cert-hash`,
+`control-plane-endpoint`, `wifi-ssid` and `wifi-psk` — are imported from that
+directory by the corresponding units. Generate and inventory them as described
+below; `mjolnir.enroll` is deliberately never staged because enrollment is
+one-shot.
+
 Use `scripts/make-credentials.py` to build the directory on the provisioning
 host; it validates the values, writes files as 0600 in a 0700 directory, and
 prints only the credential *names*:
