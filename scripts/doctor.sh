@@ -38,14 +38,38 @@ if [ -n "$BST2" ]; then
 else fail "bst2 image var" "empty" "Set BST2_IMAGE"; fi
 have bst && warn "host bst" "found (unused)" "Mjolnir runs bst only in the pinned container" || true
 
+if have go; then pass "go" "$(go version | awk '{print $3}')"
+else warn "go" "not found" "ISO build falls back to the pinned Go container in include/versions.yml"; fi
+
 for spec in \
   "cpio:initrd handling" \
   "cosign:signature verification" \
-  "skopeo:manifest inspection" "jq:CI parsing"; do
+  "skopeo:manifest inspection" "jq:CI parsing" \
+  "xorriso:ISO assembly" \
+  "mksquashfs:squashfs live root" \
+  "mformat:ESP FAT image (mtools)" \
+  "mcopy:ESP FAT image (mtools)" \
+  "mmd:ESP FAT image (mtools)"; do
   bin=${spec%%:*}; why=${spec#*:}
   if have "$bin"; then pass "$bin" "$(command -v "$bin")"
   else fail "$bin" "not found" "Install $why"; fi
 done
+
+EFI_BOOT_PATH=""
+case "$(uname -m)" in
+  x86_64|amd64) EFI_BOOT_PATH=/usr/lib/systemd/boot/efi/systemd-bootx64.efi ;;
+  aarch64|arm64) EFI_BOOT_PATH=/usr/lib/systemd/boot/efi/systemd-bootaa64.efi ;;
+esac
+BOOT_SOURCE="${SYSTEMD_BOOT_EFI:-$EFI_BOOT_PATH}"
+if [ -n "$BOOT_SOURCE" ] && [ -f "$BOOT_SOURCE" ]; then
+  pass "systemd-boot efi" "$BOOT_SOURCE"
+elif [ -n "$BOOT_SOURCE" ]; then
+  fail "systemd-boot efi" "missing $BOOT_SOURCE" \
+    "Install a systemd-boot EFI package (systemd-boot-unsigned on Fedora, systemd-boot-efi on Debian/Ubuntu; provides $EFI_BOOT_PATH) or set SYSTEMD_BOOT_EFI to an existing EFI binary"
+else
+  fail "systemd-boot efi" "unsupported host arch $(uname -m)" \
+    "Install a systemd-boot EFI package (systemd-boot-unsigned on Fedora, systemd-boot-efi on Debian/Ubuntu) and set SYSTEMD_BOOT_EFI to the matching EFI binary"
+fi
 
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then pass "/dev/kvm" "readable+writable"
 elif [ -e /dev/kvm ]; then fail "/dev/kvm" "not writable" "Add user to kvm group: sudo usermod -aG kvm \$USER"

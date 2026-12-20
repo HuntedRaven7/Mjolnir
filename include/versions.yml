@@ -8,6 +8,16 @@ variables:
   fsdk-ref: "freedesktop-sdk-26.08.4-0-g114ae909ec9881958bd507c8b4414aa33f758d2b"
 
   # -------------------------------------------------------------------------
+  # Live installer ISO (build-time images; never referenced by mutable tag)
+  # -------------------------------------------------------------------------
+  # quay.io/fedora/fedora-bootc pinned to the base live root for the ISO.
+  # Fedora 43 matches the vendored dracut-live modules (107-8.fc43).
+  installer-base-image-digest: "sha256:836e4f50ba2840c7bd01639ebcddc3f85b9e1c32388d83442065a216b133aff7"
+  # docker.io/library/golang (Go 1.24) pinned for building the static
+  # installer when the host has no Go toolchain.
+  installer-go-image-digest: "sha256:46fdd02b6cbcd624a4087ea298e4c8505e5d400c4ee5181e4dd06e2297d647ae"
+
+  # -------------------------------------------------------------------------
   # Kubernetes (upstream kubeadm; no k0s)
   # -------------------------------------------------------------------------
   kubernetes-version: "1.37.4"

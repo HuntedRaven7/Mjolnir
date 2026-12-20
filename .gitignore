@@ -22,6 +22,13 @@
 *.pem
 *.key
 *.psk
+*.cred
+
+# Local credential directories (see docs/PROVISIONING.md)
+/cred/
+/credentials/
+/local-credentials/
+/installer/credentials/
 
 # Python / test caches
 __pycache__/

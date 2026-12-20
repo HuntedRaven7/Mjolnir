@@ -1,0 +1,33 @@
+[Unit]
+Description=Mjolnir installer
+# Do not wait for network-online.target: on a machine with no working network
+# that target blocks for ~90s and the installer looks like it never starts.
+# The helper retries a failed pull via Restart=on-failure.
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/mjolnir-install --yes --config /etc/mjolnir-installer.json
+# ImportCredential (not LoadCredential) tolerates absent files, so every
+# operator-supplied value stays optional. Credentials override the headless
+# config for secrets; none of them is ever written to the image or config.
+ImportCredential=role
+ImportCredential=join-token
+ImportCredential=ca-cert-hash
+ImportCredential=control-plane-endpoint
+ImportCredential=wifi-ssid
+ImportCredential=wifi-psk
+ImportCredential=registry-user
+ImportCredential=registry-token
+ImportCredential=varlink-httpd.tls.trust
+# Do not pin stdin/stdout to /dev/console. Headless VMs and machines where
+# /dev/console is not the console being watched made the installer impossible
+# to see or drive. Log to the journal AND every console.
+StandardOutput=journal+console
+StandardError=journal+console
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

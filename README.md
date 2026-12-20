@@ -77,6 +77,7 @@ elements/       BuildStream element definitions (FSDK junction, OS layers, OCI i
 files/          Static configuration: systemd units, tmpfiles, manifests, credentials
 patches/        Patches applied to FSDK components
 scripts/        Build/CI helpers
+installer/      Headless live-ISO installer (Go binary, systemd unit, ISO builder)
 tests/          Image content and boot assertions
 .github/        CI workflows using projectbluefin/actions
 docs/           Architecture and operational guides
@@ -89,6 +90,7 @@ Local builds run BuildStream inside the pinned FSDK `bst2` container through `ju
 
 ```sh
 just build          # build and export the bootc OCI image
+just iso            # build the UEFI live ISO with the headless installer
 just lint           # bootc container lint
 just test           # content assertions (no shell/SSH/interpreters, no SUID, pins)
 just disk           # bootc install to-disk into a raw image
@@ -109,8 +111,9 @@ full pipeline.
 - `testsuite/` holds the kind-based multinode propagation test, the plugin
   smoke test, and the install + OVMF boot proof that run in CI. See
   [testsuite/README.md](testsuite/README.md).
-  Provisioning installs the image with `bootc install to-disk` directly; Mjolnir
-  does not ship a custom installer.
+  The optional live ISO installs the image headlessly from a flat JSON config.
+  See [docs/INSTALLER.md](docs/INSTALLER.md) for the build and boot steps, disk
+  safety, credential precedence and first-boot credential staging.
 
 ## Releases
 

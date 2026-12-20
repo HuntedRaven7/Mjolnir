@@ -74,6 +74,14 @@ sbom:
 # Full local build.
 build: bst-build export
 
+# Build the UEFI live installer ISO (arch="amd64" or "arm64"). The installed
+# image must be supplied as a digest-pinned IMAGE reference; no secrets are
+# baked into the ISO. This is the only ISO entry point.
+iso arch="amd64":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exec bash "{{justfile_directory()}}/installer/build-iso.sh" "{{arch}}"
+
 # bootc structural validation.
 lint:
     {{podman}} run --rm --privileged "{{image_name}}:{{image_tag}}" bootc container lint
@@ -96,6 +104,7 @@ test-static:
     python3 tests/test_initramfs_sanitizer.py
     python3 tests/test_image_content_paths.py
     python3 tests/test_static_list.py
+    python3 tests/test_installer.py
     python3 tests/test_update_pins.py
     python3 tests/test_pins.py
     python3 tests/test_storage_manifests.py
