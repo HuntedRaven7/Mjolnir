@@ -28,8 +28,8 @@ variables:
   containerd-arm64-sha256: "31c76b73c798aab4917ffd8664df0b97e9f378ad217b1edde81cc3bff1bcf19b"
 
   runc-version: "1.6.1"
-  runc-amd64-sha256: "84da88622bbfa6dcccf52262ef52e81847ff5831190be71fdc7db1358bd199a4"
-  runc-arm64-sha256: "604f08e0fabd63a58853210cee48f1edd16aa79bbef15a1a7d8f07f9f4fe2f72"
+  runc-amd64-sha256: "6365b6142b042ad76e8bee7e9d2e55713f6ff67e7a764590257fc70b1a63fac8"
+  runc-arm64-sha256: "ee5749fa3e7478e8579c4c74db8d83f1a3636ce89f9527a83b573b468ab6eca5"
 
   cni-plugins-version: "1.10.0"
   cni-plugins-amd64-sha256: "ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853"
